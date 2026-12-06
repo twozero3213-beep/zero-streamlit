@@ -282,6 +282,28 @@
     const results = el('ul', {id: 'ownership-results', class: 'rows'}), searchStatus = el('p', {class: 'note', role: 'status'});
     const registryError = el('p', {class: 'note', role: 'status', hidden: true});
     const historyHost = el('div', {id: 'ownership-history', class: 'slot'});
+    let latestRows = [];
+    const filingResults = el('div', {class: 'slot'});
+    const filingCount = el('p', {class: 'note', role: 'status'});
+    const filingFilter = el('select', {id: 'ownership-filing-filter', onchange: renderFilings},
+      el('option', {value: 'all', text: '전체'}),
+      el('option', {value: 'tender', text: '공개매수 관련'}),
+      el('option', {value: 'control', text: '대량보유 일반 보고'}));
+    const filingPanel = el('div', {class: 'slot'}, el('h3', {text: '최신 접수 공시'}),
+      el('label', {for: 'ownership-filing-filter', text: '공시 유형'}), filingFilter, filingCount, filingResults);
+    function renderFilings() {
+      const rows = latestRows.filter((row) => {
+        const title = String(row.report || '').replace(/\s/g, '');
+        if (filingFilter.value === 'tender') return row.category === 'D004' || title.includes('공개매수');
+        if (filingFilter.value === 'control') return row.category === 'D001' && title.includes('대량보유상황보고서(일반)');
+        return true;
+      });
+      filingCount.replaceChildren('최근 저장 공시 ' + latestRows.length + '건 중 ' + rows.length + '건. 접수일과 최초 탐지 시각은 서로 달라요.');
+      filingResults.replaceChildren(...(rows.length ? [
+        el('ul', {class: 'rows'}, rows.slice(0, 10).map((row) => ownershipRow(row, selectCompany))),
+        ...(rows.length > 10 ? [el('details', {class: 'details'}, el('summary', {text: '나머지 최신 공시 ' + (rows.length - 10) + '건'}), el('ul', {class: 'rows'}, rows.slice(10).map((row) => ownershipRow(row, selectCompany))))] : [])
+      ] : [U.empty('이 범위에 표시할 공시가 없어요. 장기 이력이나 미수집 구간에 공시가 있을 수 있어요.')]));
+    }
     function selectCompany(code, name) {
       if (!/^[0-9A-Z]{6}$/.test(code)) return;
       const selected = ++selection;
@@ -339,6 +361,7 @@
         data.stale === true ? el('p', {class: 'note', role: 'status', text: '저장 자료가 오래됐거나 갱신 범위를 확인하지 못했어요. 마지막 수집 성공 시각을 확인해 주세요.'}) : null,
         U.note('공식 상장회사 ' + ownershipCount(data.registry_total) + '곳, 감시 연결 ' + ownershipCount(data.listed_companies) + '곳, 미연결 ' + ownershipCount(data.registry_missing) + '곳.'),
         U.note('서버 명부 기준: ' + ownershipTime(data.registry_as_of) + '.'),
+        U.note('저장 공시 ' + ownershipCount(data.disclosures) + '건.'),
         data.execution_origin === 'CLOUDFLARE_CRON' ? U.note('PC와 독립된 서버 자동 갱신. 마지막 실행: ' + ownershipTime(data.cloud_status?.last_run_at) + '. 수집 완료 시각은 아래에서 확인해 주세요.') : null,
         data.cloud_status?.error_code ? el('p', {class: 'note', role: 'status', text: '서버 갱신에 문제가 있어요. 저장된 자료는 유지하며 마지막 성공 시각을 표시해요.'}) : null,
         U.note('목표 기간: ' + (data.requested_from || '미확인') + ' ~ ' + (data.requested_to || '미확인') + '.'),
@@ -352,10 +375,9 @@
         U.note('화면을 열어 둔 동안 5분마다 상태를 다시 확인해요. 화면 조회와 수집 작업의 성공 시각은 별개예요.')
       ].filter(Boolean));
       if (data.state === 'UNAVAILABLE' && !data.last_success_at) { await ownershipRssFallback(latest); return; }
-      const rows = list(data.latest).slice(0, 50);
-      latest.replaceChildren(el('h3', {text: '최신 접수 공시'}), U.note('저장 공시 ' + ownershipCount(data.disclosures) + '건. 접수일과 최초 탐지 시각은 서로 달라요.'),
-        ...(rows.length ? [el('ul', {class: 'rows'}, rows.slice(0, 10).map((row) => ownershipRow(row, selectCompany))),
-          ...(rows.length > 10 ? [el('details', {class: 'details'}, el('summary', {text: '나머지 최신 공시 ' + (rows.length - 10) + '건'}), el('ul', {class: 'rows'}, rows.slice(10).map((row) => ownershipRow(row, selectCompany))))] : [])] : [U.empty('저장된 최신 공시가 없어요. 미완료 구간이 있으면 공시 유무를 판단할 수 없어요.')]));
+      latestRows = list(data.latest).slice(0, 50);
+      if (!filingPanel.isConnected) latest.replaceChildren(filingPanel);
+      renderFilings();
     }
     return {refresh};
   }
