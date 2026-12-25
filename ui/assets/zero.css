@@ -284,7 +284,7 @@ a.row-main:hover strong, button.row-main:hover strong { text-decoration: underli
 .bar-name { display: grid; min-width: 0; }
 .bar-name small { color: var(--sub); font-size: 0.875rem; }
 .bar-track { height: 12px; border-radius: 6px; background: var(--field); overflow: hidden; }
-.bar-fill { display: block; height: 100%; border-radius: 6px; background: var(--action); }
+.bar-fill { display: block; height: 100%; border-radius: 6px; }
 .bar-value { display: grid; justify-items: end; text-align: right; font-size: 0.875rem; }
 .bar-value strong { font-size: 1rem; }
 
