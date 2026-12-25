@@ -27,9 +27,9 @@ Settings → Secrets (값은 소유자의 `zero-cloudflare.env`에서, 저장소
 ```
 CF_ACCESS_CLIENT_ID = "..."
 CF_ACCESS_CLIENT_SECRET = "..."
-DATA_GO_KR_SERVICE_KEY = "..."
 ```
-`DATA_GO_KR_SERVICE_KEY`(값은 `zero.env`)는 국내 종가를 받는 공공데이터포털 키다. 없으면 국내 시세가 비고 미국 시세만 나온다. 대괄호 구역(`[...]`) 아래에 넣으면 읽지 못한다.
+국내 시세는 이 저장소 `market-data` 브랜치의 `fsc_closes.json`(금융위원회 종가, 저작자표시-동일조건변경허락)에서 읽는다. 공공데이터포털 키는 앱에 두지 않는다.
+소유자 PC의 원본 저장소에서 `python scripts/publish_fsc_closes.py twozero3213-beep/zero-streamlit`을 실행하면 새 종가로 바뀐다. 실행하지 않으면 화면에 지난 기준일이 그대로 나온다.
 Community Cloud는 앱의 오류 상태를 일반 500으로 바꾸므로, 데이터가 비면 `<앱 주소>/~/+/zero/status`로 원인을 본다.
 
 ## 갱신·검사

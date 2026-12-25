@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """Unit tests for real-time stock quote provider (network is mocked)."""
+import json
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -332,11 +333,19 @@ class DailyCloseTests(unittest.TestCase):
             with rq._FSC_CHANGED:
                 self.assertTrue(rq._FSC_CHANGED.wait_for(lambda: not rq._FSC["loading"], timeout=5))
 
-    def test_missing_key_and_korean_miss_never_reach_another_source(self):
-        with patch.dict(rq.os.environ), patch.object(rq, "_read_fsc_rows") as read:
+    def test_without_a_key_the_published_closes_are_read_and_checked(self):
+        rows = [["20261223", "005930", "삼성전자", 100, -5, -.5], ["20261223", "000660", "이름", 0, 0, 0], ["bad", "000270", "이름", 1, 0, 0], []]
+        with patch.dict(rq.os.environ), patch.object(rq, "_read_fsc_rows") as read, \
+             patch.object(rq, "_read_body", return_value=json.dumps({"rows": rows}).encode()) as body:
             del rq.os.environ["DATA_GO_KR_SERVICE_KEY"]
-            self.assertIsNone(rq._fetch_from_fsc_kr("005930", {}))
+            quote = rq._fetch_from_fsc_kr("005930", {})
+            self.assertIsNone(rq._fetch_from_fsc_kr("000660", {}))
+            self.assertIsNone(rq._fetch_from_fsc_kr("000270", {}))
             read.assert_not_called()
+            body.assert_called_once()
+        self.assertEqual((quote["base_date"], quote["current_price"], quote["previous_close"]), ("2026-12-23", 100, 105))
+
+    def test_korean_miss_never_reaches_another_source(self):
         with patch.object(rq, "_fetch_from_kis_kr", return_value=None), patch.object(rq, "_fetch_from_fsc_kr", return_value=None), \
              patch.object(rq, "_fetch_from_yahoo") as yahoo:
             self.assertIsNone(rq._fallback_quote("005930", "KR", "KRW", {}, rq.time.monotonic() + 5))

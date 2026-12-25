@@ -74,6 +74,9 @@ MAX_QUOTE_BODY_BYTES = 1_000_000
 FSC_SERVICES = ("GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETNPriceInfo_V3")
+FSC_FIELDS = ("basDt", "srtnCd", "itmsNm", "clpr", "vs", "fltRt")
+# The hosted app holds no data.go.kr key; scripts/publish_fsc_closes.py uploads the same closes from the owner's PC.
+FSC_PUBLISHED_URL = "https://raw.githubusercontent.com/twozero3213-beep/zero-streamlit/market-data/fsc_closes.json"
 FSC_TTL_SECONDS = 3600
 FSC_RETRY_SECONDS = 60
 FSC_READ_SECONDS = 10
@@ -361,10 +364,24 @@ def _fsc_quote(row, date):
     }
 
 
+def _read_published_closes():
+    request = urllib.request.Request(FSC_PUBLISHED_URL, headers={"User-Agent": "ZERO-Daily-Close/1.0"})
+    data = json.loads(_read_body(request, deadline=time.monotonic() + FSC_READ_SECONDS, limit=4_194_304))
+    rows = (dict(zip(FSC_FIELDS, row)) for row in data["rows"])
+    found = (_fsc_quote(row, row["basDt"]) for row in rows if re.fullmatch(r"\d{8}", str(row.get("basDt"))))
+    return {quote["symbol"]: quote for quote in found if quote}
+
+
 def _load_fsc_closes(key):
     """Refresh every Korean closing price; a failed table keeps its older rows, which carry their own date."""
     failed = True
     try:
+        if not key:
+            quotes = _read_published_closes()
+            failed = not quotes
+            with _FSC_CHANGED:
+                _FSC["quotes"].update(quotes)
+            return not failed
         begin = (datetime.now(timezone(timedelta(hours=9))) - timedelta(days=14)).strftime("%Y%m%d")
         # Samsung Electronics is listed on every trading day, so its rows give the published dates.
         probe = _read_fsc_rows(FSC_SERVICES[0], key, beginBasDt=begin, likeSrtnCd="005930", numOfRows=14)
@@ -391,14 +408,14 @@ def _load_fsc_closes(key):
             _FSC["loading"] = False
             _FSC["expires_at"] = time.monotonic() + (FSC_RETRY_SECONDS if failed else FSC_TTL_SECONDS)
             _FSC_CHANGED.notify_all()
+    return not failed
 
 
 def _fetch_from_fsc_kr(code: str, env: dict, *, deadline=None) -> dict | None:
     """Latest published closing price from the Financial Services Commission (not a live price)."""
     deadline = _quote_deadline(deadline)
-    # The public app has no zero.env; Streamlit exposes its root-level secrets as environment variables.
     key = env.get("DATA_GO_KR_SERVICE_KEY") or os.environ.get("DATA_GO_KR_SERVICE_KEY")
-    if not key or not RE_KR_CODE.fullmatch(code):
+    if not RE_KR_CODE.fullmatch(code):
         return None
     with _FSC_CHANGED:
         now = time.monotonic()
