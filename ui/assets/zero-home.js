@@ -1,4 +1,4 @@
-/* 홈: 내 자산과 오늘 손익, 오늘 시장, 10년 전 1억을 넣었다면, 관심 종목, 실시간 순위, 다가오는 발표.
+/* 홈: 내 자산과 오늘 손익, 오늘 시장, 10년 전 1억을 넣었다면, 관심 종목, 국내 종목 순위, 다가오는 발표.
    칸마다 따로 불러와서 하나가 늦거나 실패해도 나머지는 먼저 보인다. */
 (() => {
   'use strict';
@@ -170,7 +170,7 @@
     })), close && U.note(close));
   }
 
-  // ---- 실시간 순위 ----------------------------------------------------------------------------
+  // ---- 국내 종목 순위 ----------------------------------------------------------------------------
   let rankKind = 'UP';
   async function paintRank() {
     const data = await D.rank();
@@ -185,7 +185,7 @@
     }));
     fill('rank', picker, el('ul', {class: 'rows'}, rows),
       el('a', {class: 'button ghost', href: '#discover', text: '순위 더 보기'}),
-      U.note((data.source || '공개 순위') + ', ' + (C.ageText(data.retrievedAt) || '시각 미확인') + ' 확인'));
+      U.note(C.closeNote([data])));
   }
 
   // ---- 다가오는 발표 --------------------------------------------------------------------------
@@ -225,7 +225,7 @@
       // 넓은 화면은 두 단, 휴대폰은 한 줄로 풀고 data-order 순서로 놓는다.
       el('div', {class: 'columns home-grid'},
         el('div', {class: 'column'}, ordered(1, assets), ordered(2, U.section('오늘 시장', slot('market'))), ordered(3, premarketBlock = U.section('장 전 점검표', slot('premarket'))), ordered(7, U.section('다가오는 발표', slot('calendar')))),
-        el('div', {class: 'column'}, ordered(4, U.section('10년 전 1억원을 넣었다면', slot('decade'))), ordered(5, U.section('관심 종목', slot('watch'))), ordered(6, U.section('실시간 순위', slot('rank'))))));
+        el('div', {class: 'column'}, ordered(4, U.section('10년 전 1억원을 넣었다면', slot('decade'))), ordered(5, U.section('관심 종목', slot('watch'))), ordered(6, U.section('국내 종목 순위', slot('rank'))))));
     document.addEventListener('zero-watch-changed', paintWatch);
     built = true;
   }

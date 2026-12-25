@@ -1,4 +1,4 @@
-/* 발견: 종목 검색, 실시간 순위, 시가총액 순 목록. 종목 화면: 가격, 차트, 핵심 숫자, 투자자별 매매, 회사 소개, 뉴스. */
+/* 발견: 종목 검색, 국내 종목 순위, 시가총액 순 목록. 종목 화면: 가격, 차트, 핵심 숫자, 투자자별 매매, 회사 소개, 뉴스. */
 (() => {
   'use strict';
   const C = window.ZeroCore, U = window.ZeroUI, D = window.ZeroData;
@@ -84,7 +84,7 @@
 
   async function rankBlock(host) {
     const data = await D.rank();
-    if (!data) { host.replaceChildren(U.empty('실시간 순위는 공개 앱에서만 볼 수 있어요.')); return; }
+    if (!data) { host.replaceChildren(U.empty('순위는 공개 앱에서만 볼 수 있어요.')); return; }
     const kinds = [...new Set(data.lists.map((entry) => entry.kind))];
     if (!kinds.includes(state.kind)) state.kind = kinds[0];
     const markets = data.lists.filter((entry) => entry.kind === state.kind).map((entry) => entry.market);
@@ -103,7 +103,7 @@
       U.segmented(kinds.map((kind) => [kind, C.RANK_KINDS[kind]]), state.kind, (kind) => { state.kind = kind; rankBlock(host); }, '순위 종류'),
       markets.length > 1 ? U.segmented(markets.map((market) => [market, C.RANK_MARKETS[market]]), state.market, (market) => { state.market = market; rankBlock(host); }, '시장') : null,
       el('ul', {class: 'rows'}, rows),
-      U.note((data.source || '공개 순위') + ', ' + (C.ageText(data.retrievedAt) || '시각 미확인') + ' 확인. 막대는 등락률 크기예요.'));
+      U.note(C.closeNote([data]) + ' 막대는 등락률 크기예요.'));
   }
 
   async function universeBlock(host) {
@@ -452,7 +452,7 @@
       ...[recentBlock()].filter(Boolean),
       el('div', {class: 'columns'},
         el('div', {class: 'column'}, U.section('전 상장회사 지분 감시', radarHost), U.section('시장 관심과 주요 소식', marketHost)),
-        el('div', {class: 'column'}, U.section('실시간 순위', rankHost), U.section('시가총액 순', universeHost))));
+        el('div', {class: 'column'}, U.section('국내 종목 순위', rankHost), U.section('시가총액 순', universeHost))));
     discoverView = {ownership: ownershipMonitor(radarHost), market: marketHost};
     refreshDiscover(); rankBlock(rankHost); universeBlock(universeHost);
   }

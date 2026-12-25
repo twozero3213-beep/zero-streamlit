@@ -223,8 +223,8 @@
   }
 
   // ---- 자료 검증 ------------------------------------------------------------------------------
-  const RANK_KINDS = {VOLUME: '거래량', UP: '급상승', DOWN: '급하락', FOREIGN: '외국인 순매수', INSTITUTION: '기관 순매수', AMOUNT: '거래대금'};
-  const RANK_MARKETS = {KOSPI: '코스피', KOSDAQ: '코스닥', ALL: '전체'};
+  const RANK_KINDS = {VOLUME: '거래량', UP: '급상승', DOWN: '급하락', AMOUNT: '거래대금'};
+  const RANK_MARKETS = {KOSPI: '코스피', KOSDAQ: '코스닥'};
 
   function validRank(data) {
     if (data?.schema_version !== 1 || data.scope !== 'PUBLIC_MARKET_RANK' || data.orders_authorized !== false || !Array.isArray(data.lists)) return null;
@@ -236,8 +236,8 @@
           && Number.isFinite(item.price) && item.price > 0 && Number.isFinite(item.change_rate)).slice(0, 10)
       }))
       .filter((entry) => entry.items.length);
-    if (!lists.length) return null;
-    return {lists, retrievedAt: data.retrieved_at, source: data.source?.label || null};
+    const date = closeDate(data);
+    return lists.length && date ? {lists, closeDate: date} : null;
   }
 
   // /api/market/quote 응답을 Map('KR:005930' -> {price, previousClose, changePercent, name, currency, at})로.

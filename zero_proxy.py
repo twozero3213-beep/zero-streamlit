@@ -45,7 +45,6 @@ MAX_BYTES = 12_000_000
 TRENDS_SECONDS = 3600
 STOCK_SECONDS = 60
 NEWS_SECONDS = 300
-RANK_SECONDS = 120  # live ranking order; the market moves, but not every request needs a new fetch
 HEADLINES_SECONDS = 60  # live news-search titles; collected here, not on the Cloudflare site
 
 _cache, _pending, _lock = {}, {}, threading.Lock()
@@ -208,11 +207,12 @@ def get_headlines():
 
 def get_rankings():
     def load():
-        value = zero_rankings.collect()
-        if value['state'] == 'UNAVAILABLE':
-            raise Unavailable('RANK_UNAVAILABLE')
+        try:
+            value = zero_rankings.collect()
+        except Exception:  # the provider's text never reaches the client or the cache
+            raise Unavailable('RANK_UNAVAILABLE') from None
         return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
-    return _cached('market-rank', RANK_SECONDS, load)
+    return _cached('market-rank', STOCK_SECONDS, load)
 
 
 def get_stock_info(code):

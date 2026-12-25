@@ -75,7 +75,7 @@ MAX_QUOTE_BODY_BYTES = 1_000_000
 FSC_SERVICES = ("GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETNPriceInfo_V3")
-FSC_FIELDS = ("basDt", "srtnCd", "itmsNm", "clpr", "vs", "fltRt", "mrktTotAmt", "trPrc", "high52", "low52")  # the last two are computed
+FSC_FIELDS = ("basDt", "srtnCd", "itmsNm", "clpr", "vs", "fltRt", "mrktTotAmt", "trPrc", "high52", "low52", "mrktCtg", "trqu")  # the 52-week range is computed
 # The hosted app holds no data.go.kr key; scripts/publish_fsc_closes.py uploads the same closes from the owner's PC.
 FSC_PUBLISHED_URL = "https://raw.githubusercontent.com/twozero3213-beep/zero-streamlit/market-data/fsc_closes.json"
 FSC_TTL_SECONDS = 3600
@@ -365,6 +365,8 @@ def _fsc_quote(row, date):
         "trading_value": _quote_number(row.get("trPrc")),
         "high52": _quote_number(row.get("high52")),
         "low52": _quote_number(row.get("low52")),
+        "board": row.get("mrktCtg"),
+        "volume": _quote_number(row.get("trqu")),
         "source": "FSC_DAILY_CLOSE",
     }
 

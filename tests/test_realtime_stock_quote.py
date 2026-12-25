@@ -334,7 +334,7 @@ class DailyCloseTests(unittest.TestCase):
                 self.assertTrue(rq._FSC_CHANGED.wait_for(lambda: not rq._FSC["loading"], timeout=5))
 
     def test_without_a_key_the_published_closes_are_read_and_checked(self):
-        rows = [["20261223", "005930", "삼성전자", 100, -5, -.5, 9000, 700, 120, 80], ["20261223", "000660", "이름", 0, 0, 0], ["bad", "000270", "이름", 1, 0, 0], [],
+        rows = [["20261223", "005930", "삼성전자", 100, -5, -.5, 9000, 700, 120, 80, "KOSPI", 40], ["20261223", "000660", "이름", 0, 0, 0], ["bad", "000270", "이름", 1, 0, 0], [],
                 ["20261223", "0001A0", "새 종목", 50, 0, 0]]
         with patch.dict(rq.os.environ), patch.object(rq, "_read_fsc_rows") as read, \
              patch.object(rq, "_read_body", return_value=json.dumps({"rows": rows}).encode()) as body:
@@ -346,7 +346,7 @@ class DailyCloseTests(unittest.TestCase):
             read.assert_not_called()
             body.assert_called_once()
         self.assertEqual((quote["base_date"], quote["current_price"], quote["previous_close"]), ("2026-12-23", 100, 105))
-        self.assertEqual((quote["market_cap"], quote["trading_value"], quote["high52"], quote["low52"]), (9000, 700, 120, 80))
+        self.assertEqual((quote["market_cap"], quote["trading_value"], quote["high52"], quote["low52"], quote["board"], quote["volume"]), (9000, 700, 120, 80, "KOSPI", 40))
         self.assertEqual((newer["current_price"], newer["market_cap"], set(table)), (50, None, {"005930", "0001A0"}))
 
     def test_korean_miss_never_reaches_another_source(self):
