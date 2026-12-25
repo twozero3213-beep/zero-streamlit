@@ -49,7 +49,8 @@
       summaryLine(view) ? el('p', {class: 'hero-line', text: summaryLine(view)}) : null,
       rows,
       el('a', {class: 'button ghost', href: '#stocks', text: '내 주식 모두 보기'}),
-      U.note('ZERO 참고 포트폴리오(모의)예요. ' + (view.live ? '공개 시세로 다시 계산했고 ' : '저장된 값이고 ') + (priced ? priced + ' 기준이에요.' : '기준 시각은 확인하지 못했어요.')));
+      U.note('ZERO 참고 포트폴리오(모의)예요. ' + (view.live ? '공개 시세로 다시 계산했고 ' : '저장된 값이고 ') + (priced ? priced + ' 기준이에요.' : '기준 시각은 확인하지 못했어요.')),
+      view.closeNote && U.note(view.closeNote));
   }
 
   async function paintAssets() {
@@ -78,7 +79,8 @@
       return U.stockRow({id, name: label, sub: product, value: C.priceText(quote.price, quote.currency), percent: quote.changePercent, extra: holder});
     });
     if (!rows.length) { fill('market', chips, U.empty('시세를 불러오지 못했어요.')); return; }
-    fill('market', chips, el('ul', {class: 'rows'}, rows), U.note('지수를 따라가는 ETF의 가격이에요. 한국 시간 기준이고 공휴일 휴장은 반영하지 않았어요.'));
+    const close = C.closeNote(quoteMap.values());
+    fill('market', chips, el('ul', {class: 'rows'}, rows), U.note('지수를 따라가는 ETF의 가격이에요. 한국 시간 기준이고 공휴일 휴장은 반영하지 않았어요.'), close && U.note(close));
   }
 
   // ---- 장 전 점검표 ----------------------------------------------------------------------------
@@ -161,10 +163,11 @@
     }
     const quoteMap = await U.quotes(list.map((item) => item.id));
     if (token !== watchToken) return;
+    const close = C.closeNote(quoteMap.values());
     fill('watch', el('ul', {class: 'rows'}, list.map((item) => {
       const quote = quoteMap.get(item.id);
       return U.stockRow({id: item.id, name: item.name, sub: item.id.split(':')[1], value: quote ? C.priceText(quote.price, quote.currency) : null, percent: quote ? quote.changePercent : undefined, heart: true});
-    })));
+    })), close && U.note(close));
   }
 
   // ---- 실시간 순위 ----------------------------------------------------------------------------

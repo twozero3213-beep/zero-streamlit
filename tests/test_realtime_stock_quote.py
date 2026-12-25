@@ -9,7 +9,7 @@ from unittest.mock import patch
 from zero import realtime_stock_quote as rq
 
 
-def _quote(code, price, market="KR", currency="KRW", source="NAVER_REALTIME"):
+def _quote(code, price, market="KR", currency="KRW", source="FSC_DAILY_CLOSE"):
     return {"symbol": code, "identity": f"{market}:{code}", "name": code, "market": market,
             "currency": currency, "current_price": price, "change": 1.0, "change_percent": 0.5,
             "previous_close": price - 1.0, "market_time": "2026-11-01T00:00:00+00:00", "source": source}
@@ -18,7 +18,7 @@ def _quote(code, price, market="KR", currency="KRW", source="NAVER_REALTIME"):
 def _all_sources_down():
     return (patch.object(rq, "_fetch_from_toss", return_value={}),
             patch.object(rq, "_fetch_from_kis_kr", return_value=None),
-            patch.object(rq, "_fetch_from_naver_kr", return_value=None),
+            patch.object(rq, "_fetch_from_fsc_kr", return_value=None),
             patch.object(rq, "_fetch_from_yahoo", return_value=None))
 
 
@@ -41,11 +41,11 @@ class TestRealtimeStockQuote(unittest.TestCase):
     def test_live_source_is_returned_as_is(self):
         with patch.object(rq, "_fetch_from_toss", return_value={}), \
              patch.object(rq, "_fetch_from_kis_kr", return_value=None), \
-             patch.object(rq, "_fetch_from_naver_kr", return_value=_quote("005930", 71000.0)), \
+             patch.object(rq, "_fetch_from_fsc_kr", return_value=_quote("005930", 71000.0)), \
              patch.object(rq, "_fetch_from_yahoo", return_value=None):
             q = rq.fetch_stock_quote("005930")
         self.assertEqual(q["current_price"], 71000.0)
-        self.assertEqual(q["source"], "NAVER_REALTIME")
+        self.assertEqual(q["source"], "FSC_DAILY_CLOSE")
 
     def test_no_source_means_no_price_never_a_made_up_one(self):
         a, b, c, d = _all_sources_down()
@@ -56,11 +56,11 @@ class TestRealtimeStockQuote(unittest.TestCase):
         self.assertEqual(rq._QUOTE_CACHE, {}, "failed lookups must not be cached")
 
     def test_multiple_quotes_keep_only_real_ones(self):
-        def naver(code, **kwargs):
+        def fsc(code, env, **kwargs):
             return _quote(code, 71000.0) if code == "005930" else None
         with patch.object(rq, "_fetch_from_toss", return_value={}), \
              patch.object(rq, "_fetch_from_kis_kr", return_value=None), \
-             patch.object(rq, "_fetch_from_naver_kr", side_effect=naver), \
+             patch.object(rq, "_fetch_from_fsc_kr", side_effect=fsc), \
              patch.object(rq, "_fetch_from_yahoo", return_value=None):
             res = rq.fetch_multiple_quotes(["005930", "000660"])
         self.assertEqual(list(res), ["005930"])
@@ -86,11 +86,11 @@ class TestRealtimeStockQuote(unittest.TestCase):
         self.assertEqual(body["quotes"], [])
 
     def test_live_quotes_has_no_invented_fx_or_benchmark(self):
-        def naver(code, **kwargs):
+        def fsc(code, env, **kwargs):
             return _quote(code, 71000.0)
         with patch.object(rq, "_fetch_from_toss", return_value={}), \
              patch.object(rq, "_fetch_from_kis_kr", return_value=None), \
-             patch.object(rq, "_fetch_from_naver_kr", side_effect=naver), \
+             patch.object(rq, "_fetch_from_fsc_kr", side_effect=fsc), \
              patch.object(rq, "_fetch_from_yahoo", return_value=None):
             code, body = rq.get_live_quotes_endpoint(None)
         self.assertEqual(code, 200)
@@ -104,7 +104,7 @@ class TestRealtimeStockQuote(unittest.TestCase):
                                 "currency": "KRW", "current_price": 71000.0, "market_time": "t", "source": "TOSS_SECURITIES"}}
         with patch.object(rq, "_fetch_from_toss", return_value=toss_like), \
              patch.object(rq, "_fetch_from_kis_kr", return_value=None), \
-             patch.object(rq, "_fetch_from_naver_kr", return_value=None), \
+             patch.object(rq, "_fetch_from_fsc_kr", return_value=None), \
              patch.object(rq, "_fetch_from_yahoo", return_value=None):
             code, body = rq.get_live_quotes_endpoint(None)
         row = next(r for r in body["quotes"] if r["symbol"] == "005930")
@@ -113,38 +113,38 @@ class TestRealtimeStockQuote(unittest.TestCase):
 
     def test_prefixed_invalid_symbols_never_reach_providers(self):
         a, b, c, d = _all_sources_down()
-        with a as toss, b as kis, c as naver, d as yahoo:
+        with a as toss, b as kis, c as fsc, d as yahoo:
             for symbol in ("US:BAD&X", "US:", "US:123456", "KR:NVDA", "KR:005930/other"):
                 with self.subTest(symbol=symbol):
                     code, body = rq.get_quote_response("/api/market/quote?identity=" + rq.urlencode({"x": symbol})[2:])
                     self.assertEqual((code, body.get("error")), (400, "SYMBOL_INVALID"))
-            for provider in (toss, kis, naver, yahoo):
+            for provider in (toss, kis, fsc, yahoo):
                 provider.assert_not_called()
 
     def test_batch_over_limit_is_rejected_before_deduplication_or_providers(self):
         a, b, c, d = _all_sources_down()
-        with a as toss, b as kis, c as naver, d as yahoo:
+        with a as toss, b as kis, c as fsc, d as yahoo:
             for raw in (",".join(["NVDA"] * 31), "NVDA" + "," * 30):
                 code, body = rq.get_quote_response("/api/market/quote?symbols=" + raw)
                 self.assertEqual((code, body.get("error")), (400, "QUOTE_BATCH_LIMIT"))
-            for provider in (toss, kis, naver, yahoo):
+            for provider in (toss, kis, fsc, yahoo):
                 provider.assert_not_called()
 
     def test_batch_validation_is_atomic(self):
         a, b, c, d = _all_sources_down()
-        with a as toss, b as kis, c as naver, d as yahoo:
+        with a as toss, b as kis, c as fsc, d as yahoo:
             with self.assertRaisesRegex(ValueError, "^SYMBOL_INVALID$"):
                 rq.fetch_multiple_quotes(["NVDA", "KR:BAD"])
-            for provider in (toss, kis, naver, yahoo):
+            for provider in (toss, kis, fsc, yahoo):
                 provider.assert_not_called()
 
     def test_batch_deduplicates_normalized_symbols_and_accepts_30(self):
         a, b, c, d = _all_sources_down()
-        with a, b, c as naver, d as yahoo:
+        with a, b, c as fsc, d as yahoo:
             self.assertEqual(rq.fetch_multiple_quotes(["NVDA", "US:NVDA"]), {})
             self.assertEqual(yahoo.call_count, 1)
             self.assertEqual(yahoo.call_args.args, ("NVDA", "US", "USD"))
-            naver.assert_not_called()
+            fsc.assert_not_called()
             code, body = rq.get_quote_response("/api/market/quote?symbols=" + ",".join("S" + str(i) for i in range(30)))
             self.assertEqual(code, 200)
             self.assertEqual(len(body["missing"]), 30)
@@ -177,8 +177,8 @@ class TestRealtimeStockQuote(unittest.TestCase):
             def snapshot(self):
                 return {"holdings": [{"market": "US", "symbol": "123"}, {"market": "US", "symbol": "AAPL"}]}
         a, b, c, d = _all_sources_down()
-        with a, b, c as naver, d as yahoo:
-            naver.side_effect = lambda code, **kwargs: _quote(code, 71000) if code == "005930" else None
+        with a, b, c as fsc, d as yahoo:
+            fsc.side_effect = lambda code, env, **kwargs: _quote(code, 71000) if code == "005930" else None
             yahoo.side_effect = lambda code, market, currency, **kwargs: _quote(code, 200, market, currency) if code == "AAPL" else None
             try:
                 code, body = rq.get_live_quotes_endpoint(Store())
@@ -207,6 +207,7 @@ class TestRealtimeStockQuote(unittest.TestCase):
         with patch("builtins.open", side_effect=AssertionError("PRIVATE_FILE_READ")), patch("pathlib.Path.is_file", side_effect=AssertionError("PRIVATE_FILE_CHECK")), patch.dict("os.environ", {"TOSS_APP_KEY": "SYNTHETIC", "TOSS_SECRET_KEY": "SYNTHETIC", "KIS_MOCK_APP_KEY": "SYNTHETIC", "KIS_MOCK_APP_SECRET": "SYNTHETIC"}, clear=True):
             self.assertEqual(self.original_env_loader(), {})
 
+
 class ProviderEvidenceTests(unittest.TestCase):
     def test_yahoo_uses_source_time_and_unknown_previous_stays_unknown(self):
         meta = {"symbol": "TQQQ", "currency": "USD", "regularMarketPrice": 100,
@@ -228,8 +229,7 @@ class ProviderEvidenceTests(unittest.TestCase):
                 self.assertIsNone(rq._fetch_from_yahoo("TQQQ", "US", "USD"))
 
     def test_unknown_provider_time_and_changes_are_not_filled(self):
-        with patch.object(rq, "_read_json", return_value={"datas": [{"closePrice": "100"}]}):
-            quote = rq._fetch_from_naver_kr("005930")
+        quote = rq._fsc_quote({"basDt": "20261223", "srtnCd": "005930", "clpr": "100"}, "20261223")
         self.assertIsNone(quote["market_time"])
         self.assertIsNone(quote["previous_close"])
         self.assertIsNone(quote["change_percent"])
@@ -271,10 +271,82 @@ class ProviderEvidenceTests(unittest.TestCase):
             quote = rq._fetch_from_yahoo("TQQQ", "US", "USD")
         self.assertIsNone(quote["change_percent"])
         rq.json.dumps(quote, allow_nan=False)
-        with patch.object(rq, "_read_json", return_value={"datas": [{"closePrice": "1e308", "compareToPreviousClosePrice": "-1e308"}]}):
-            quote = rq._fetch_from_naver_kr("005930")
+        quote = rq._fsc_quote({"basDt": "20261223", "srtnCd": "005930", "clpr": "1e308", "vs": "-1e308"}, "20261223")
         self.assertIsNone(quote["previous_close"])
         rq.json.dumps(quote, allow_nan=False)
+
+
+class DailyCloseTests(unittest.TestCase):
+    """Financial Services Commission closes: one table per market, never presented as a live price."""
+    def setUp(self):
+        for current in (patch.dict(rq._FSC, {"quotes": {}, "loading": False, "expires_at": 0, "wait_until": 0}),
+                        patch.dict(rq.os.environ, {"DATA_GO_KR_SERVICE_KEY": "synthetic"})):
+            current.start()
+            self.addCleanup(current.stop)
+        self.calls = []
+
+    def row(self, code, date, price="100", change="-5"):
+        return {"basDt": date, "srtnCd": code, "itmsNm": "이름" + code, "clpr": price, "vs": change, "fltRt": "-.5"}
+
+    def read(self, service, key, **query):
+        self.calls.append((service, query.get("basDt")))
+        if "likeSrtnCd" in query:
+            return [self.row("005930", "20261222"), self.row("005930", "20261223")]
+        if service == rq.FSC_SERVICES[1] and query["basDt"] == "20261223":
+            return []
+        code = {rq.FSC_SERVICES[0]: "005930", rq.FSC_SERVICES[1]: "069500", rq.FSC_SERVICES[2]: "500001"}[service]
+        return [self.row(code, query["basDt"]), self.row("000660", query["basDt"], "0"), self.row("000270", "20200102")]
+
+    def test_latest_close_carries_its_date_and_is_loaded_once(self):
+        with patch.object(rq, "_read_fsc_rows", side_effect=self.read):
+            stock, etf = rq._fetch_from_fsc_kr("005930", {}), rq._fetch_from_fsc_kr("069500", {})
+            self.assertIsNone(rq._fetch_from_fsc_kr("000660", {}), "a zero price is not a close")
+            self.assertIsNone(rq._fetch_from_fsc_kr("000270", {}), "a row from another day is not used")
+        self.assertEqual((stock["base_date"], stock["market_time"], stock["source"]), ("2026-12-23", None, "FSC_DAILY_CLOSE"))
+        self.assertEqual((stock["current_price"], stock["change"], stock["change_percent"], stock["previous_close"]), (100, -5, -.5, 105))
+        self.assertEqual(etf["base_date"], "2026-12-22", "a table not published yet falls back to the day before")
+        self.assertEqual(len(self.calls), 5)
+        self.assertGreater(rq._FSC["expires_at"], rq.time.monotonic() + rq.FSC_TTL_SECONDS - 60)
+
+    def test_failed_refresh_keeps_the_dated_close_and_retries_soon(self):
+        old = rq._fsc_quote(self.row("005930", "20261222"), "20261222")
+        rq._FSC["quotes"]["005930"] = old
+        with patch.object(rq, "_read_fsc_rows", side_effect=ValueError("QUOTE_SOURCE_INVALID")):
+            self.assertEqual(rq._fetch_from_fsc_kr("005930", {}), old)
+            self.assertIsNone(rq._fetch_from_fsc_kr("000660", {}))
+        self.assertFalse(rq._FSC["loading"])
+        self.assertLessEqual(rq._FSC["expires_at"], rq.time.monotonic() + rq.FSC_RETRY_SECONDS)
+
+    def test_slow_table_releases_the_request_before_the_total_deadline(self):
+        release = rq.threading.Event()
+        self.addCleanup(release.set)
+        def slow(*args, **query):
+            release.wait(timeout=5)
+            return []
+        with patch.object(rq, "_read_fsc_rows", side_effect=slow), patch.object(rq, "FSC_WAIT_SECONDS", .1):
+            started = rq.time.monotonic()
+            self.assertIsNone(rq._fetch_from_fsc_kr("005930", {}))
+            self.assertIsNone(rq._fetch_from_fsc_kr("069500", {}))
+            self.assertLess(rq.time.monotonic() - started, 1)
+            release.set()
+            with rq._FSC_CHANGED:
+                self.assertTrue(rq._FSC_CHANGED.wait_for(lambda: not rq._FSC["loading"], timeout=5))
+
+    def test_missing_key_and_korean_miss_never_reach_another_source(self):
+        with patch.dict(rq.os.environ), patch.object(rq, "_read_fsc_rows") as read:
+            del rq.os.environ["DATA_GO_KR_SERVICE_KEY"]
+            self.assertIsNone(rq._fetch_from_fsc_kr("005930", {}))
+            read.assert_not_called()
+        with patch.object(rq, "_fetch_from_kis_kr", return_value=None), patch.object(rq, "_fetch_from_fsc_kr", return_value=None), \
+             patch.object(rq, "_fetch_from_yahoo") as yahoo:
+            self.assertIsNone(rq._fallback_quote("005930", "KR", "KRW", {}, rq.time.monotonic() + 5))
+            yahoo.assert_not_called()
+
+    def test_live_rows_pass_the_close_date_on(self):
+        with patch.object(rq, "fetch_multiple_quotes", return_value={"005930": rq._fsc_quote(self.row("005930", "20261223"), "20261223")}):
+            status, data = rq.get_live_quotes_endpoint()
+        self.assertEqual((status, data["quotes"][0]["base_date"], data["quotes"][0]["market_time"]), (200, "2026-12-23", None))
+
 
 if __name__ == "__main__":
     unittest.main()

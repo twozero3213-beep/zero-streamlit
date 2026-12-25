@@ -42,6 +42,7 @@
       ...stored, ...view,
       live: Boolean(live),
       pricedAt: live && times.length ? new Date(Math.max(...times)).toISOString() : scope.observed_at || null,
+      closeNote: live ? C.closeNote(quoteMap.values()) : null,
       fx: live ? fx : stored.fx, fxLive: Boolean(live && liveFx), fxAt: live && liveFx ? null : stored.fxAt
     };
   }

@@ -4,8 +4,8 @@
 Integrates:
 1. Toss Securities Open API (openapi.tossinvest.com) - Primary for KR & US
 2. Korea Investment & Securities mock Open API (openapivts.koreainvestment.com) - Secondary
-3. Naver Finance Realtime Polling (polling.finance.naver.com) - 0-won real-time fallback for KR
-4. Yahoo Finance Chart API - Fallback for US / Global
+3. Financial Services Commission daily closing prices (apis.data.go.kr) - latest published close for KR, not real time
+4. Yahoo Finance Chart API - Fallback for US
 
 Features:
 - In-memory thread-safe caching (TTL 15s for quotes, token renewal based on expires_in)
@@ -13,7 +13,7 @@ Features:
 - Normalizes output format with market, currency, current_price, change, change_percent, timestamp
 """
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
@@ -70,6 +70,16 @@ QUOTE_DEADLINE_SECONDS = 8
 PROVIDER_TIMEOUT_SECONDS = 2
 MAX_QUOTE_HTTP_WORKERS = 8
 MAX_QUOTE_BODY_BYTES = 1_000_000
+# The commission publishes each close after 13:00 on the next business day, so hourly refreshes are enough.
+FSC_SERVICES = ("GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3",
+                "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3",
+                "GetSecuritiesProductInfoService_V3/getETNPriceInfo_V3")
+FSC_TTL_SECONDS = 3600
+FSC_RETRY_SECONDS = 60
+FSC_READ_SECONDS = 10
+FSC_WAIT_SECONDS = 5
+_FSC = {"quotes": {}, "loading": False, "expires_at": 0, "wait_until": 0}
+_FSC_CHANGED = threading.Condition()
 _HTTP_SLOTS = threading.BoundedSemaphore(MAX_QUOTE_HTTP_WORKERS)
 _HTTP_PENDING = []
 _HTTP_LOCK = threading.Lock()
@@ -318,43 +328,87 @@ def _fetch_from_toss(symbols: list[str], env: dict, *, deadline=None) -> dict[st
     return results
 
 
-def _fetch_from_naver_kr(code: str, *, deadline=None) -> dict | None:
-    """Zero-won ultra-fast real-time quote for Korean domestic stocks."""
-    deadline = min(_quote_deadline(deadline), time.monotonic() + PROVIDER_TIMEOUT_SECONDS)
-    if not RE_KR_CODE.fullmatch(code):
+def _read_fsc_rows(service, key, **query):
+    params = urlencode({"serviceKey": key, "resultType": "json", "pageNo": 1, **query})
+    request = urllib.request.Request(f"https://apis.data.go.kr/1160100/{service}?{params}",
+                                     headers={"Accept": "application/json", "User-Agent": "ZERO-Daily-Close/1.0"})
+    raw = _read_body(request, deadline=time.monotonic() + FSC_READ_SECONDS, limit=4_194_304)
+    response = json.loads(raw)["response"]
+    if response["header"]["resultCode"] != "00":
+        raise ValueError("QUOTE_SOURCE_INVALID")
+    rows = (response["body"].get("items") or {}).get("item", [])
+    return [row for row in rows if isinstance(row, dict)]
+
+
+def _fsc_quote(row, date):
+    code, price = row.get("srtnCd"), _quote_number(row.get("clpr"))
+    if not isinstance(code, str) or not RE_KR_CODE.fullmatch(code) or row.get("basDt") != date or price is None or price <= 0:
         return None
-    url = f"https://polling.finance.naver.com/api/realtime/domestic/stock/{code}"
+    diff = _quote_number(row.get("vs"))
+    return {
+        "symbol": code,
+        "identity": f"KR:{code}",
+        "name": row.get("itmsNm") or _STOCK_NAMES_KR.get(code, code),
+        "market": "KR",
+        "currency": "KRW",
+        "current_price": price,
+        "change": diff,
+        "change_percent": _quote_number(row.get("fltRt")),
+        "previous_close": _quote_number(price - diff) if diff is not None and price - diff > 0 else None,
+        "market_time": None,
+        "base_date": f"{date[:4]}-{date[4:6]}-{date[6:]}",
+        "source": "FSC_DAILY_CLOSE",
+    }
+
+
+def _load_fsc_closes(key):
+    """Refresh every Korean closing price; a failed table keeps its older rows, which carry their own date."""
+    failed = True
     try:
-        req = urllib.request.Request(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"},
-            method="GET",
-        )
-        payload = _read_json(req, deadline=deadline)
-        datas = payload.get("datas", [])
-        if datas:
-            d = datas[0]
-            price = _quote_number(d.get("closePrice"))
-            diff = _quote_number(d.get("compareToPreviousClosePrice"))
-            rate = _quote_number(d.get("fluctuationsRatio"))
-            name = d.get("stockName") or _STOCK_NAMES_KR.get(code, code)
-            if price is not None and price > 0:
-                return {
-                    "symbol": code,
-                    "identity": f"KR:{code}",
-                    "name": name,
-                    "market": "KR",
-                    "currency": "KRW",
-                    "current_price": price,
-                    "change": diff,
-                    "change_percent": rate,
-                    "previous_close": _quote_number(price - diff) if diff is not None and price - diff > 0 else None,
-                    "market_time": None,
-                    "source": "NAVER_REALTIME",
-                }
+        begin = (datetime.now(timezone(timedelta(hours=9))) - timedelta(days=14)).strftime("%Y%m%d")
+        # Samsung Electronics is listed on every trading day, so its rows give the published dates.
+        probe = _read_fsc_rows(FSC_SERVICES[0], key, beginBasDt=begin, likeSrtnCd="005930", numOfRows=14)
+        dates = sorted({row["basDt"] for row in probe if re.fullmatch(r"\d{8}", str(row.get("basDt")))}, reverse=True)
+        failed = not dates
+        for service in FSC_SERVICES:
+            quotes = {}
+            try:
+                for date in dates[:3]:
+                    found = (_fsc_quote(row, date) for row in _read_fsc_rows(service, key, basDt=date, numOfRows=5000))
+                    quotes = {quote["symbol"]: quote for quote in found if quote}
+                    if quotes:
+                        break
+            except Exception:
+                pass
+            failed = failed or not quotes
+            with _FSC_CHANGED:
+                _FSC["quotes"].update(quotes)
+                _FSC_CHANGED.notify_all()
     except Exception:
         pass
-    return None
+    finally:
+        with _FSC_CHANGED:
+            _FSC["loading"] = False
+            _FSC["expires_at"] = time.monotonic() + (FSC_RETRY_SECONDS if failed else FSC_TTL_SECONDS)
+            _FSC_CHANGED.notify_all()
+
+
+def _fetch_from_fsc_kr(code: str, env: dict, *, deadline=None) -> dict | None:
+    """Latest published closing price from the Financial Services Commission (not a live price)."""
+    deadline = _quote_deadline(deadline)
+    # The public app has no zero.env; Streamlit exposes its root-level secrets as environment variables.
+    key = env.get("DATA_GO_KR_SERVICE_KEY") or os.environ.get("DATA_GO_KR_SERVICE_KEY")
+    if not key or not RE_KR_CODE.fullmatch(code):
+        return None
+    with _FSC_CHANGED:
+        now = time.monotonic()
+        if not _FSC["loading"] and now >= _FSC["expires_at"]:
+            threading.Thread(target=_load_fsc_closes, args=(key,), daemon=True).start()
+            _FSC.update(loading=True, wait_until=now + FSC_WAIT_SECONDS)
+        # Every waiting symbol shares one limit, so a slow table cannot use up the time for US quotes.
+        _FSC_CHANGED.wait_for(lambda: code in _FSC["quotes"] or not _FSC["loading"],
+                              timeout=max(0, min(deadline, _FSC["wait_until"]) - time.monotonic()))
+        return _FSC["quotes"].get(code)
 
 
 def _get_kis_token(env: dict, *, deadline=None) -> tuple[str | None, str, str]:
@@ -440,10 +494,9 @@ def _fetch_from_kis_kr(code: str, env: dict, *, deadline=None) -> dict | None:
 
 
 def _fetch_from_yahoo(symbol: str, market: str, currency: str, *, deadline=None) -> dict | None:
-    """Yahoo Finance public chart quote."""
+    """Yahoo Finance public chart quote (US only: a wrong Korean suffix returns months-old prices)."""
     deadline = min(_quote_deadline(deadline), time.monotonic() + PROVIDER_TIMEOUT_SECONDS)
-    query_sym = symbol if market == "US" else f"{symbol}.KS"
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{query_sym}?range=1d&interval=1d"
+    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?range=1d&interval=1d"
     try:
         req = urllib.request.Request(
             url,
@@ -452,7 +505,7 @@ def _fetch_from_yahoo(symbol: str, market: str, currency: str, *, deadline=None)
         )
         payload = _read_json(req, deadline=deadline)
         meta = payload.get("chart", {}).get("result", [{}])[0].get("meta", {})
-        if meta.get("symbol") != query_sym or meta.get("currency") != currency:
+        if meta.get("symbol") != symbol or meta.get("currency") != currency:
             return None
         price = _quote_number(meta.get("regularMarketPrice"))
         prev = _quote_number(meta.get("chartPreviousClose"))
@@ -463,7 +516,7 @@ def _fetch_from_yahoo(symbol: str, market: str, currency: str, *, deadline=None)
             return {
                 "symbol": symbol,
                 "identity": f"{market}:{symbol}",
-                "name": _STOCK_NAMES_KR.get(symbol) or _STOCK_NAMES_US.get(symbol) or symbol,
+                "name": _STOCK_NAMES_US.get(symbol, symbol),
                 "market": market,
                 "currency": currency,
                 "current_price": price,
@@ -479,13 +532,13 @@ def _fetch_from_yahoo(symbol: str, market: str, currency: str, *, deadline=None)
 
 
 def _fallback_quote(code, market, currency, env, deadline):
-    quote = None
-    if market == "KR" and time.monotonic() < deadline:
-        quote = _fetch_from_kis_kr(code, env, deadline=deadline)
-    if not quote and market == "KR" and time.monotonic() < deadline:
-        quote = _fetch_from_naver_kr(code, deadline=deadline)
+    if time.monotonic() >= deadline:
+        return None
+    if market == "US":
+        return _fetch_from_yahoo(code, market, currency, deadline=deadline)
+    quote = _fetch_from_kis_kr(code, env, deadline=deadline)
     if not quote and time.monotonic() < deadline:
-        quote = _fetch_from_yahoo(code, market, currency, deadline=deadline)
+        quote = _fetch_from_fsc_kr(code, env, deadline=deadline)
     return quote
 
 
@@ -494,8 +547,8 @@ def fetch_stock_quote(raw_symbol: str, *, deadline=None) -> dict:
 
     1. Toss Securities (KR & US)
     2. KIS Securities (KR)
-    3. Naver Realtime Polling (KR)
-    4. Yahoo Finance (Global fallback)
+    3. Financial Services Commission daily close (KR)
+    4. Yahoo Finance (US)
     """
     deadline = _quote_deadline(deadline)
     code, market, currency = _clean_symbol(raw_symbol)
@@ -645,6 +698,8 @@ def get_live_quotes_endpoint(store=None, *, deadline=None) -> tuple[int, dict]:
             'price': q['current_price'],
             'market_time': q.get('market_time'),
         }
+        if q.get('base_date'):
+            row['base_date'] = q['base_date']
         # 변경: 전일 종가를 모르면 현재가로 대신 채우지 않고 키를 뺀다.
         if q.get('previous_close') is not None:
             row['previous_close'] = q['previous_close']
@@ -658,7 +713,7 @@ def get_live_quotes_endpoint(store=None, *, deadline=None) -> tuple[int, dict]:
     payload = {
         'schema_version': 1,
         'scope': 'PUBLIC_REALTIME_QUOTES',
-        'basis': 'BROKER_AND_REALTIME_POLLING_PRICE',
+        'basis': 'BROKER_OR_DAILY_CLOSE_PRICE',
         'state': 'AVAILABLE',
         'checked_at': now_iso,
         'quotes': quote_rows,

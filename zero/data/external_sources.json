@@ -336,9 +336,9 @@
       "REFERENCE_LINK",
       "credit in the vendored path-finding file"
     ],
-    "polling.finance.naver.com": [
-      "FREE_NO_KEY",
-      "public Korean stock quotes, fallback in the realtime quote chain"
+    "apis.data.go.kr": [
+      "FREE_TIER_KEY",
+      "Financial Services Commission daily closing prices of Korean stocks, ETFs and ETNs"
     ],
     "finance.naver.com": [
       "FREE_NO_KEY",

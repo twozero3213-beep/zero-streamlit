@@ -27,7 +27,9 @@ Settings → Secrets (값은 소유자의 `zero-cloudflare.env`에서, 저장소
 ```
 CF_ACCESS_CLIENT_ID = "..."
 CF_ACCESS_CLIENT_SECRET = "..."
+DATA_GO_KR_SERVICE_KEY = "..."
 ```
+`DATA_GO_KR_SERVICE_KEY`(값은 `zero.env`)는 국내 종가를 받는 공공데이터포털 키다. 없으면 국내 시세가 비고 미국 시세만 나온다. 대괄호 구역(`[...]`) 아래에 넣으면 읽지 못한다.
 Community Cloud는 앱의 오류 상태를 일반 500으로 바꾸므로, 데이터가 비면 `<앱 주소>/~/+/zero/status`로 원인을 본다.
 
 ## 갱신·검사

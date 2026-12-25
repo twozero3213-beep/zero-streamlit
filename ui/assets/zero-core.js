@@ -250,10 +250,17 @@
       map.set(quote.identity, {
         price, previousClose: previous > 0 ? previous : null,
         changePercent: previous > 0 ? (price / previous - 1) * 100 : null,
-        name: quote.name || null, currency: quote.currency === 'USD' ? 'USD' : 'KRW', at: quote.market_time || null
+        name: quote.name || null, currency: quote.currency === 'USD' ? 'USD' : 'KRW', at: quote.market_time || null, closeDate: closeDate(quote)
       });
     });
     return map;
+  }
+
+  // 금융위원회 종가는 실시간이 아니므로 시각 대신 기준일을 보여 준다.
+  function closeDate(quote) { return /^\d{4}-\d{2}-\d{2}$/.test(quote.base_date) ? quote.base_date : null; }
+  function closeNote(quotes) {
+    const date = [...quotes].map((quote) => quote.closeDate).filter(Boolean).sort().pop();
+    return date ? '국내 시세는 ' + Number(date.slice(5, 7)) + '월 ' + Number(date.slice(8)) + '일 종가예요. 자료: 금융위원회.' : null;
   }
 
   // 선택한 가격에 다른 원천의 등락·시각을 붙이지 않는다.
@@ -273,7 +280,7 @@
       map.set(quote.market + ':' + quote.symbol, {
         price, previousClose: previous > 0 ? previous : null,
         changePercent: previous > 0 ? (price / previous - 1) * 100 : null,
-        name: null, currency: quote.currency === 'USD' ? 'USD' : 'KRW', at: quote.market_time || null
+        name: null, currency: quote.currency === 'USD' ? 'USD' : 'KRW', at: quote.market_time || null, closeDate: closeDate(quote)
       });
     });
     return map;
@@ -381,7 +388,7 @@
 
   const api = {
     num, cut2, direction, signed, diffText, percentText, wonText, priceText, sessions, reprice, savedPortfolio, sparkPoints, historyValues,
-    maximumDrawdown, chartDrawdown, trendOf, gauge, upcoming, daysUntil, ddayText, ageText, validRank, quoteMap, liveQuoteMap, stockSnapshot, searchCompanies, savingsPlan, averageDown, sinceReturn,
+    maximumDrawdown, chartDrawdown, trendOf, gauge, upcoming, daysUntil, ddayText, ageText, validRank, quoteMap, liveQuoteMap, closeNote, stockSnapshot, searchCompanies, savingsPlan, averageDown, sinceReturn,
     RANK_KINDS, RANK_MARKETS, YAHOO_DAILY_CLOSE_BASIS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

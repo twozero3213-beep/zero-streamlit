@@ -43,7 +43,7 @@ class ModernMorningReportBuilder:
         indices = custom_indices if custom_indices is not None else pulse["indices"]
         fx_rates = custom_fx if custom_fx is not None else pulse["fx_rates"]
 
-        # 1-1. 실시간 주요 종목 시세 (토스·한투·네이버 연동)
+        # 1-1. 주요 종목 시세 (토스·한투 연동, 없으면 국내는 금융위원회 종가)
         stock_quotes = []
         try:
             from zero.realtime_stock_quote import fetch_multiple_quotes
@@ -138,7 +138,7 @@ class ModernMorningReportBuilder:
                 rate_text = (("+" if rate > 0 else "") + f"{rate:.2f}%") if rate_known else "미확인"
                 curr_symbol = "원" if stk.get("currency") == "KRW" else "$"
                 status = "미확인" if not chg_known else "🟢 상승" if chg > 0 else "🔴 하락" if chg < 0 else "⚪ 보합"
-                src = stk.get("source", "LIVE")
+                src = " ".join(filter(None, (stk.get("source", "LIVE"), stk.get("base_date"))))
                 lines.append(f"| {sanitize_text(stk['name'])} ({stk['symbol']}) | {stk['current_price']:,.2f}{curr_symbol} | {chg_text} | {rate_text} | {src} ({status}) |")
             lines.append("")
 
@@ -227,7 +227,7 @@ class ModernMorningReportBuilder:
                 <div class="card-delta {tone}">
                     {chg_text} ({rate_text}) · {status}
                 </div>
-                <div class="card-sub">{stk.get('source', 'LIVE')}</div>
+                <div class="card-sub">{' '.join(filter(None, (stk.get('source', 'LIVE'), stk.get('base_date'))))}</div>
             </div>
         """)
         stocks_html = "".join(stocks)

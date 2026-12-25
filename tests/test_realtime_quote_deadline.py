@@ -223,16 +223,15 @@ class QuoteDeadlineTests(unittest.TestCase):
         def respond(process, input, timeout):
             if process.killed:
                 return yahoo_body(999), b""
-            url = json.loads(input)["url"]
-            if "naver" in url:
-                return json.dumps({"datas": [{"closePrice": "100", "compareToPreviousClosePrice": "1", "fluctuationsRatio": "1"}]}).encode(), b""
             clock.advance(timeout)
             raise subprocess.TimeoutExpired("synthetic", timeout, output=yahoo_body(999))
         def start(*args, **kwargs):
             process = Process(communicate=respond)
             processes.append(process)
             return process
-        with patch.object(rq.time, "time", return_value=1000), patch.object(rq.time, "monotonic", clock.now), patch.object(rq, "QUOTE_DEADLINE_SECONDS", 0.1, create=True), patch.object(subprocess, "Popen", side_effect=start):
+        closes = {"quotes": {"005930": quote("005930", 100, "KR", "KRW")}, "expires_at": float("inf")}
+        with patch.dict(rq._FSC, closes), patch.dict(rq.os.environ, {"DATA_GO_KR_SERVICE_KEY": "synthetic"}), \
+             patch.object(rq.time, "time", return_value=1000), patch.object(rq.time, "monotonic", clock.now), patch.object(rq, "QUOTE_DEADLINE_SECONDS", 0.1, create=True), patch.object(subprocess, "Popen", side_effect=start):
             status, body = rq.get_quote_response("/api/market/quote?symbols=005930,NVDA,AAPL")
         self.assertEqual(status, 200)
         self.assertEqual(set(body["quotes"]), {"005930", "NVDA"})

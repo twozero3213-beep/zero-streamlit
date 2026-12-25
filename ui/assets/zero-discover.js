@@ -646,7 +646,7 @@
     stockRoot.replaceChildren(
       el('a', {class: 'back', href: '#discover'}, U.icon('back', 18), '발견'),
       head, priceLine,
-      U.note(stamp ? stamp + ' 기준, 공개 시세라 조금 늦을 수 있어요.' : '시세 기준 시각을 확인하지 못했어요.'),
+      U.note(quote?.closeDate ? C.closeNote([quote]) : stamp ? stamp + ' 기준, 공개 시세라 조금 늦을 수 있어요.' : '시세 기준 시각을 확인하지 못했어요.'),
       el('div', {class: 'columns'},
         el('div', {class: 'column'}, disputeBlock, chartBlock, factBlock || usFacts, drawdownHost, investorBlock(info?.investors)),
         el('div', {class: 'column'}, companyBlock(company), newsHost, researchLinks, peerBlock)));
