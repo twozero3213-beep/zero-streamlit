@@ -477,13 +477,14 @@
     host.replaceChildren(
       el('p', {class: 'chart-summary'}, RANGES.find(([key]) => key === range)[1] + ' 동안 ', U.change((last / first - 1) * 100), el('small', {text: ' 배당 제외 가격 기준'})),
       box,
-      el('p', {class: 'note'}, data.basis === C.YAHOO_DAILY_CLOSE_BASIS ? '주식 분할을 반영한 종가 기준이고 배당 보정은 하지 않았어요. 차트 그리기: '
+      el('p', {class: 'note'}, data.basis === C.FSC_DAILY_CLOSE_BASIS ? '금융위원회 종가에 주식 분할과 병합을 반영했고 배당 보정은 하지 않았어요. 차트 그리기: '
+        : data.basis === C.YAHOO_DAILY_CLOSE_BASIS ? '주식 분할을 반영한 종가 기준이고 배당 보정은 하지 않았어요. 차트 그리기: '
         : '공급자가 보낸 종가 기준이고 배당 보정은 하지 않았어요. 이 구간의 주식 분할 반영 여부는 별도로 확인하지 않았어요. 차트 그리기: ', el('a', {href: 'https://www.tradingview.com/', target: '_blank', rel: 'noopener noreferrer', text: 'TradingView Lightweight Charts'})));
     chartHandle = window.LightweightCharts.createChart(box, {
       height: 260, autoSize: true,
       layout: {background: {color: 'transparent'}, textColor: cssColor('--sub'), fontFamily: 'Pretendard, sans-serif'},
       grid: {vertLines: {visible: false}, horzLines: {color: cssColor('--line')}},
-      rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, timeVisible: range === '1M'},
+      rightPriceScale: {borderVisible: false}, timeScale: {borderVisible: false, timeVisible: data.interval !== '1d'},
       handleScroll: false, handleScale: false
     });
     // 원화는 소수 없이, 달러는 둘째 자리까지.
@@ -510,7 +511,7 @@
       el('details', {class: 'details'}, el('summary', {text: '기준 보기'}),
         el('p', {}, day(risk.startAt), '부터 ', day(risk.endAt), '까지 종가 ' + risk.count + '개, ' + risk.currency + ' 기준이에요.'),
         el('p', {text: (risk.splitAdjusted ? '주식 분할을 반영한 종가로' : '받은 종가 그대로') + ' 계산했고 배당·환율·세금·수수료는 넣지 않았어요. 장중 가격이나 빠진 거래일 때문에 실제 낙폭과 조금 다를 수 있어요.'}),
-        el('p', {}, el('a', {href: risk.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Yahoo Finance 일봉 출처'})))));
+        el('p', {}, el('a', {href: risk.sourceUrl, target: '_blank', rel: 'noopener noreferrer', text: risk.sourceName + ' 일봉 출처'})))));
   }
 
   function fact(label, value) { return value === null || value === undefined ? null : el('div', {}, el('dt', {text: label}), el('dd', {text: value})); }

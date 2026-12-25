@@ -336,6 +336,10 @@
       "REFERENCE_LINK",
       "credit in the vendored path-finding file"
     ],
+    "www.data.go.kr": [
+      "REFERENCE_LINK",
+      "source link for the Financial Services Commission daily closing prices"
+    ],
     "apis.data.go.kr": [
       "FREE_TIER_KEY",
       "Financial Services Commission daily closing prices of Korean stocks, ETFs and ETNs"

@@ -4,7 +4,7 @@
   'use strict';
 
   const DAY_MS = 86400000;
-  const YAHOO_DAILY_CLOSE_BASIS = 'YAHOO_SPLIT_ADJUSTED_DAILY_CLOSE_EX_DIVIDENDS';
+  const YAHOO_DAILY_CLOSE_BASIS = 'YAHOO_SPLIT_ADJUSTED_DAILY_CLOSE_EX_DIVIDENDS', FSC_DAILY_CLOSE_BASIS = 'FSC_SPLIT_ADJUSTED_DAILY_CLOSE_EX_DIVIDENDS';
 
   function num(value) {
     if (value === null || value === undefined || value === '') return NaN;
@@ -356,9 +356,10 @@
   function chartDrawdown(data) {
     if (data?.status !== 'AVAILABLE' || data.range !== '1Y' || data.interval !== '1d' || !Array.isArray(data.bars)) return {state: 'UNAVAILABLE', reason: 'HISTORY_UNAVAILABLE'};
     const checked = Date.parse(data.checked_at), market = typeof data.identity === 'string' ? data.identity.split(':')[0] : null;
-    const basis = market === 'US' ? YAHOO_DAILY_CLOSE_BASIS : 'UNADJUSTED_PROVIDER_COMPLETED_OHLCV';
+    const official = market === 'KR' && data.basis === FSC_DAILY_CLOSE_BASIS;
+    const basis = market === 'US' ? YAHOO_DAILY_CLOSE_BASIS : official ? FSC_DAILY_CLOSE_BASIS : 'UNADJUSTED_PROVIDER_COMPLETED_OHLCV';
     const source = typeof data.source_url === 'string' && data.source_url.match(/^https:\/\/query[12]\.finance\.yahoo\.com\/v8\/finance\/chart\/([A-Z0-9.-]+)\?range=1y&interval=1d&includePrePost=false$/);
-    const identityMatches = source && (market === 'US' ? /^US:[A-Z][A-Z0-9.-]{0,14}$/.test(data.identity) && source[1] === data.identity.slice(3).replace(/\./g, '-')
+    const identityMatches = official ? /^KR:\d[0-9A-Z]{5}$/.test(data.identity) && data.source_url === 'https://www.data.go.kr/data/15094808/openapi.do' : source && (market === 'US' ? /^US:[A-Z][A-Z0-9.-]{0,14}$/.test(data.identity) && source[1] === data.identity.slice(3).replace(/\./g, '-')
       : /^KR:\d{6}$/.test(data.identity) && new RegExp('^' + data.identity.slice(3) + '\\.(KS|KQ)$').test(source[1]));
     if (!Number.isFinite(checked) || !['US', 'KR'].includes(market) || data.market !== market || data.currency !== (market === 'US' ? 'USD' : 'KRW') || data.basis !== basis || !identityMatches) return {state: 'UNAVAILABLE', reason: 'HISTORY_INVALID'};
     const today = Math.floor(checked / DAY_MS) * DAY_MS, prior = new Date(today);
@@ -371,7 +372,7 @@
     if (!result || rows.some((point, index) => index > 0 && Math.floor(point.time / DAY_MS) === Math.floor(rows[index - 1].time / DAY_MS))) return {state: 'UNAVAILABLE', reason: 'HISTORY_INVALID'};
     if (rows.length < 200 || result.endAt - result.startAt < 350 * DAY_MS || result.startAt - start > 7 * DAY_MS || today - result.endAt > 7 * DAY_MS) return {state: 'UNAVAILABLE', reason: 'HISTORY_TOO_SHORT'};
     if (rows.some((point, index) => index > 0 && Math.floor(point.time / DAY_MS) - Math.floor(rows[index - 1].time / DAY_MS) > 7)) return {state: 'UNAVAILABLE', reason: 'HISTORY_GAP'};
-    return {state: 'AVAILABLE', ...result, currency: data.currency, sourceUrl: data.source_url, checkedAt: data.checked_at, splitAdjusted: market === 'US'};
+    return {state: 'AVAILABLE', ...result, currency: data.currency, sourceUrl: data.source_url, checkedAt: data.checked_at, splitAdjusted: market === 'US' || official, sourceName: official ? '금융위원회' : 'Yahoo Finance'};
   }
 
   // 같은 날 넣은 돈의 지금 원화 수익률: 시작일(그날 또는 그 앞 거래일) 종가와 마지막 종가, 시작·지금 환율로.
@@ -389,7 +390,7 @@
   const api = {
     num, cut2, direction, signed, diffText, percentText, wonText, priceText, sessions, reprice, savedPortfolio, sparkPoints, historyValues,
     maximumDrawdown, chartDrawdown, trendOf, gauge, upcoming, daysUntil, ddayText, ageText, validRank, quoteMap, liveQuoteMap, closeNote, stockSnapshot, searchCompanies, savingsPlan, averageDown, sinceReturn,
-    RANK_KINDS, RANK_MARKETS, YAHOO_DAILY_CLOSE_BASIS
+    RANK_KINDS, RANK_MARKETS, YAHOO_DAILY_CLOSE_BASIS, FSC_DAILY_CLOSE_BASIS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined') window.ZeroCore = api;

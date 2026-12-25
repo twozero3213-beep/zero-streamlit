@@ -25,6 +25,7 @@ from starlette.responses import JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+import zero_charts
 import zero_headlines
 import zero_discovery
 import zero_research
@@ -224,6 +225,16 @@ def get_stock_info(code):
     return _cached('stock-info:' + code, STOCK_SECONDS, load)
 
 
+def get_korean_chart(identity, chart_range):
+    def load():
+        try:
+            value = zero_charts.collect(identity, chart_range)
+        except Exception:  # the provider's text never reaches the client or the cache
+            raise Unavailable('CHART_UNAVAILABLE') from None
+        return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return _cached(f'chart:{identity}:{chart_range}', STOCK_SECONDS, load)
+
+
 def get_stock_news(code):
     def load():
         try:
@@ -393,6 +404,9 @@ async def api(request):
             body = await run_in_threadpool(get_headlines)
         elif path == '/api/stock-info' and set(query) == {'code'} and zero_stockinfo.CODE.fullmatch(query['code']):
             body = await run_in_threadpool(get_stock_info, query['code'])
+        elif (path == '/api/chart' and set(query) == {'identity', 'range'} and query['range'] in zero_charts.DAYS
+              and zero_charts.IDENTITY.fullmatch(query['identity'])):
+            body = await run_in_threadpool(get_korean_chart, query['identity'], query['range'])
         elif path == '/api/stock-news' and set(query) == {'code'} and zero_stocknews.CODE.fullmatch(query['code']):
             body = await run_in_threadpool(get_stock_news, query['code'])
         elif path == '/api/market-rank' and not query:
