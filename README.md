@@ -29,7 +29,7 @@ CF_ACCESS_CLIENT_ID = "..."
 CF_ACCESS_CLIENT_SECRET = "..."
 ```
 국내 시세는 이 저장소 `market-data` 브랜치의 `fsc_closes.json`(금융위원회 종가, 저작자표시-동일조건변경허락)에서 읽는다. 공공데이터포털 키는 앱에 두지 않는다.
-소유자 PC의 원본 저장소에서 `python scripts/publish_fsc_closes.py twozero3213-beep/zero-streamlit`을 실행하면 새 종가로 바뀐다. 실행하지 않으면 화면에 지난 기준일이 그대로 나온다.
+소유자 PC의 원본 저장소에서 `python scripts/publish_fsc_closes.py twozero3213-beep/zero-streamlit`을 실행하면 새 종가로 바뀐다. Windows 예약 작업 `ZERO-FscCloses`가 평일 14시와 18시에 실행하며, PC가 계속 꺼져 있으면 화면에 지난 기준일이 그대로 나온다.
 Community Cloud는 앱의 오류 상태를 일반 500으로 바꾸므로, 데이터가 비면 `<앱 주소>/~/+/zero/status`로 원인을 본다.
 
 ## 갱신·검사
