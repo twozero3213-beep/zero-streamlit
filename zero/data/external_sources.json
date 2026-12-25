@@ -144,10 +144,6 @@
       "FREE_NO_KEY",
       "public Korean stock facts and daily investor net buying (read-only, undocumented pages)"
     ],
-    "n.news.naver.com": [
-      "REFERENCE_LINK",
-      "news article pages the reader opens in a browser, never fetched by code"
-    ],
     "navercomp.wisereport.co.kr": [
       "FREE_NO_KEY",
       "public Korean company pages"
@@ -362,7 +358,7 @@
     ],
     "dart.fss.or.kr": [
       "FREE_NO_KEY",
-      "DART public RSS feeds (today and per company) for the governance radar; filing links open in the reader browser"
+      "DART public RSS feeds (today and per company) for the governance radar and the stock screen; filing links open in the reader browser"
     ],
     "consensus.hankyung.com": [
       "REFERENCE_LINK",

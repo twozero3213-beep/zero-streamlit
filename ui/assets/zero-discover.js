@@ -541,15 +541,15 @@
     return U.section('누가 사고 팔았나', el('div', {class: 'table-scroll'}, table), U.note('최근 5거래일 순매수 주식 수예요. 빨강은 산 쪽, 파랑은 판 쪽이 많았다는 뜻이에요.'));
   }
 
-  function newsBlock(title, items) {
-    const rows = items.filter((item) => item?.title).slice(0, 6).map((item) => {
+  function newsBlock(title, items, note, original) {
+    const rows = [...items.filter((item) => item?.title).slice(0, 6), original].filter(Boolean).map((item) => {
       const meta = [item.publisher || item.source, C.ageText(item.published_at)].filter(Boolean).join(', ');
       const body = [el('strong', {text: U.plain(item.title)}), meta ? el('small', {text: meta}) : null];
       return el('li', {class: 'row'}, /^https:\/\//.test(item.url || '')
         ? el('a', {class: 'row-main stacked', href: item.url, target: '_blank', rel: 'noopener noreferrer'}, ...body)
         : el('span', {class: 'row-main stacked'}, ...body));
     });
-    return rows.length ? U.section(title, el('ul', {class: 'rows'}, rows)) : null;
+    return rows.length ? U.section(title, note ? U.note(note) : null, el('ul', {class: 'rows'}, rows)) : null;
   }
 
   function companyBlock(company) {
@@ -642,7 +642,7 @@
       id: 'KR:' + peer.code, name: peer.name, sub: peer.market || '', value: C.priceText(C.num(peer.price), 'KRW'), percent: Number.isFinite(peer.change_rate) ? peer.change_rate : undefined
     })))) : null;
 
-    const newsHost = el('div', {});
+    const newsHost = el('div', {class: 'column'});
     stockRoot.replaceChildren(
       el('a', {class: 'back', href: '#discover'}, U.icon('back', 18), '발견'),
       head, priceLine,
@@ -677,9 +677,17 @@
       listed ? U.api('api/company-news?identity=' + encodeURIComponent(id), 600) : null
     ]);
     if (token !== stockToken) return;
+    // 국내 뉴스는 포털이 자동 수집을 막아서 찾기 링크로 연결한다. 두 글자 이름은 일반 낱말과 겹쳐 종목코드로 찾는다.
+    const newsLink = kr ? {title: '구글 뉴스에서 ' + name + ' 기사 찾기',
+      url: 'https://news.google.com/search?q=' + encodeURIComponent(name + ' ' + (name.length < 3 ? code : '주가')) + '&hl=ko&gl=KR&ceid=KR:ko'} : null;
+    // DART는 우선주를 보통주 회사로 찾는다.
+    const filingLink = stockNews?.state === 'NOT_COVERED' ? {title: 'DART에서 직접 찾아보기', url: 'https://dart.fss.or.kr/'}
+      : {title: 'DART에서 지난 공시까지 보기', url: 'https://dart.fss.or.kr/html/search/SearchCompany_M2.html?textCrpNM=' + code.slice(0, 5) + '0'};
+    const filingNote = {AVAILABLE: 'DART가 보내 주는 최근 5영업일 공시예요.', EMPTY: '최근 5영업일 안에 올라온 공시가 없어요.',
+      NOT_COVERED: 'DART 회사 목록에 없는 종목이에요. ETF이거나 최근에 상장했을 수 있어요.'}[stockNews?.state] || '공시를 불러오지 못했어요. DART 원문에서 확인해 주세요.';
     newsHost.replaceChildren(...[
-      newsBlock('뉴스', stockNews?.news?.length ? stockNews.news : companyNews?.items || []),
-      newsBlock('공시', stockNews?.disclosures || [])
+      newsBlock('뉴스', companyNews?.items || [], null, newsLink),
+      kr ? newsBlock('공시', stockNews?.disclosures || [], filingNote, filingLink) : null
     ].filter(Boolean));
   }
 
