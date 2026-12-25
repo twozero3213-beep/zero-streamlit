@@ -1,4 +1,4 @@
-"""Stock facts guards: validated fields only, unreadable ones left out, provider text never reaches the client."""
+"""Stock facts guards: missing or outdated values are left out and internal errors never reach the client."""
 import asyncio
 import json
 import sys
@@ -22,74 +22,65 @@ def call(method, path, query=b''):
     return asyncio.run(zero_proxy.api(Request(scope)))
 
 
-def info(extra=()):
-    rows = [('lastClosePrice', '223,500'), ('openPrice', '223,500'), ('highPrice', '226,000'), ('lowPrice', '212,000'), ('accumulatedTradingVolume', '20,447,184'),
-            ('accumulatedTradingValue', '4조 4,485억'), ('marketValue', '1,254조 268억'), ('foreignRate', '46.14%'), ('highPriceOf52Weeks', '380,000'),
-            ('lowPriceOf52Weeks', '93,500'), ('per', '9.62배'), ('pbr', 'N/A'), ('dividendYieldRatio', '0.78%')] + list(extra)
-    return {'itemCode': '005930', 'stockName': '삼성전자', 'totalInfos': [{'code': code, 'key': code, 'value': value} for code, value in rows]}
+def close(code, name, price, cap, **extra):
+    return {'symbol': code, 'name': name, 'current_price': price, 'change': -5.0, 'change_percent': -.5, 'base_date': '2026-12-23',
+            'market_cap': cap, 'trading_value': 2_928_991_852_100.0, 'high52': 1500.0, 'low52': 500.0, **extra}
 
 
-def day(date, individual, foreign, institution, close='214,500'):
-    return {'itemCode': '005930', 'bizdate': date, 'individualPureBuyQuant': individual, 'foreignerPureBuyQuant': foreign, 'organPureBuyQuant': institution,
-            'closePrice': close, 'accumulatedTradingVolume': '11,418,430'}
-
-
-TREND = [day('20261022', '+977,352', '-585,787', '-400,833'), day('20261021', '-2,324,529', '+2,055,241', '+313,027', '223,500'), day('20261099', '+1', '+1', '+1')]
-
-
-def serve(integration, trend, price=()):
-    def fetch(url):
-        if '/price?' in url:
-            return json.dumps(list(price)).encode()
-        return json.dumps(integration if url.endswith('/integration') else trend).encode()
-    return fetch
+REPORTS = {'year': 2025, 'companies': {
+    '005930': ['KOSPI', '전자', 50, 500, 20, 1_000_000], '000660': ['KOSPI', '전자', -10, None, None, 1_000_000],
+    '402340': ['KOSDAQ', '전자', 1, 1, 1, 1], '035720': ['KOSPI', '서비스', 1, 1, 1, 1], '068270': ['KOSPI', '전자', 1, 1, 1, 1]}}
+CLOSES = {'005930': close('005930', '삼성전자', 1000.0, 1e9), '000660': close('000660', '적자회사', 1000.0, 1e9),
+          '402340': close('402340', '큰회사', 1000.0, 9e9), '035720': close('035720', '다른업종', 1000.0, 8e9),
+          '069500': close('069500', 'KODEX 200', 80785.0, 21_060_649_500_000.0, trading_value=0.0, high52=None, low52=None)}
 
 
 class StockInfoTests(unittest.TestCase):
     def tearDown(self):
         zero_proxy._cache.clear()
 
-    def test_facts_and_investors_are_parsed_and_bad_values_are_dropped(self):
-        value = zero_stockinfo.collect('005930', NOW, fetch=serve(info(), TREND))
-        self.assertEqual((value['name'], value['price'], value['change'], value['change_rate'], value['price_date']), ('삼성전자', 214500, -9000, -4.03, '2026-10-22'))
-        self.assertEqual(value['facts'], {'prev_close': 223500, 'open': 223500, 'high': 226000, 'low': 212000, 'volume': 20447184, 'trading_value': '4조 4,485억',
-                                          'market_cap': '1,254조 268억', 'foreign_rate': 46.14, 'high52': 380000, 'low52': 93500, 'per': 9.62, 'dividend_yield': 0.78},
-                         'pbr "N/A" is left out, not guessed')
-        self.assertEqual([row['date'] for row in value['investors']], ['2026-10-22', '2026-10-21'], 'impossible date 20261099 is dropped')
-        self.assertEqual(value['investors'][0], {'date': '2026-10-22', 'individual': 977352, 'foreign': -585787, 'institution': -400833, 'close': 214500, 'volume': 11418430})
-        self.assertEqual((value['unit'], value['orders_authorized']), ('SHARES', False))
+    def setUp(self):
+        for patch in (mock.patch.object(zero_stockinfo, 'REPORTS', REPORTS), mock.patch.object(zero_stockinfo, 'daily_close', lambda code: (CLOSES.get(code), CLOSES))):
+            patch.start()
+            self.addCleanup(patch.stop)
 
-    def test_daily_closes_are_sorted_deduplicated_and_optional(self):
-        rows = [{'localTradedAt': '2026-10-22', 'closePrice': '214,500'}, {'localTradedAt': '2026-10-21', 'closePrice': '223,500'}, {'localTradedAt': '2026-10-21', 'closePrice': '223,500'},
-                {'localTradedAt': '2026-13-99', 'closePrice': '1'}, {'localTradedAt': '2026-10-20', 'closePrice': '0'}, {'localTradedAt': '2026-10-19', 'closePrice': 'x'}, 'bad']
-        value = zero_stockinfo.collect('005930', NOW, fetch=serve(info(), TREND, rows))
-        self.assertEqual(value['daily'], [{'date': '2026-10-21', 'close': 223500}, {'date': '2026-10-22', 'close': 214500}])
-        broken = zero_stockinfo.collect('005930', NOW, fetch=lambda url: (_ for _ in ()).throw(OSError('x')) if '/price?' in url else serve(info(), TREND)(url))
-        self.assertEqual(broken['daily'], [], 'a failing price list leaves the chart empty, not the whole answer')
+    def test_facts_join_the_close_with_the_annual_report(self):
+        with mock.patch.dict(CLOSES, {'005930': close('005930', '삼성전자', 1000.0, 1e9)}):
+            value = zero_stockinfo.collect('005930', NOW)
+        self.assertEqual((value['name'], value['price'], value['change'], value['change_rate'], value['price_date']), ('삼성전자', 1000, -5, -.5, '2026-12-23'))
+        self.assertEqual(value['facts'], {'market_cap': '10억', 'trading_value': '2조 9,290억', 'high52': 1500, 'low52': 500, 'per': 20, 'pbr': 2, 'dividend_yield': 2})
+        self.assertEqual(value['source']['label'], '금융위원회 12월 23일 종가와 DART 2025년 사업보고서')
+        self.assertFalse(value['orders_authorized'])
 
-    def test_peers_keep_only_valid_domestic_rows_and_exclude_the_stock_itself(self):
-        def peer(code, **extra):
-            return {'stockType': 'domestic', 'itemCode': code, 'stockName': '동종' + code, 'closePrice': '1,234,000', 'fluctuationsRatio': '-4.64', 'sosok': '0', **extra}
-        rows = [peer('000660'), peer('005930'), peer('402340', sosok='1'), peer('12345'), peer('000270', closePrice='0'), peer('035720', fluctuationsRatio='x'),
-                peer('068270', stockType='world'), peer('207940', sosok='9'), 'bad']
-        value = zero_stockinfo.collect('005930', NOW, fetch=serve({**info(), 'industryCompareInfo': rows}, TREND))
-        self.assertEqual(value['peers'], [{'code': '000660', 'name': '동종000660', 'market': 'KOSPI', 'price': 1234000, 'change_rate': -4.64},
-                                          {'code': '402340', 'name': '동종402340', 'market': 'KOSDAQ', 'price': 1234000, 'change_rate': -4.64}])
-        self.assertEqual(zero_stockinfo.collect('005930', NOW, fetch=serve(info(), TREND))['peers'], [])
+    def test_missing_and_outdated_figures_are_left_out(self):
+        loss = zero_stockinfo.collect('000660', NOW)
+        self.assertFalse({'per', 'pbr', 'dividend_yield'} & set(loss['facts']), 'a loss has no PER and a missing equity no PBR')
+        split = close('005930', '삼성전자', 200.0, 1e9)  # five times the reported shares at a fifth of the price
+        with mock.patch.dict(CLOSES, {'005930': split}):
+            self.assertNotIn('per', zero_stockinfo.collect('005930', NOW)['facts'])
+        fund = zero_stockinfo.collect('069500', NOW)
+        self.assertEqual((fund['facts'], fund['peers'], fund['source']['label']), ({'market_cap': '21조 606억'}, [], '금융위원회 12월 23일 종가'))
 
-    def test_unusable_responses_raise_fixed_codes(self):
-        for code in ('0059', 'abc123', 5930, '../etc'):
+    def test_peers_share_the_industry_and_are_ordered_by_size(self):
+        self.assertEqual([(peer['code'], peer['market']) for peer in zero_stockinfo.collect('005930', NOW)['peers']], [('402340', 'KOSDAQ'), ('000660', 'KOSPI')],
+                         'another industry, the stock itself and a company without a close are left out')
+
+    def test_amounts_use_korean_units(self):
+        self.assertEqual([zero_stockinfo._won(value) for value in (1_057_007_172_326_400, 2e12, 35e8, 1_234_000)], ['1,057조 72억', '2조', '35억', '123만'])
+
+    def test_unusable_codes_raise_fixed_codes(self):
+        for code in ('0059', 'abc123', 5930, '../etc', '999999'):
             with self.assertRaises(ValueError):
-                zero_stockinfo.collect(code, NOW, fetch=serve(info(), TREND))
-        with self.assertRaises(ValueError):  # the response must be for the requested code
-            zero_stockinfo.collect('000660', NOW, fetch=serve(info(), TREND))
-        with self.assertRaises(ValueError):  # no previous close, so no change can be computed
-            zero_stockinfo.collect('005930', NOW, fetch=serve({**info(), 'totalInfos': []}, TREND))
-        with self.assertRaises(ValueError):
-            zero_stockinfo.collect('005930', NOW, fetch=serve(info(), []))
+                zero_stockinfo.collect(code, NOW)
+
+    def test_shipped_table_is_complete_and_consistent(self):
+        table = json.loads((ROOT / 'stock_facts.json').read_text(encoding='utf-8'))
+        self.assertEqual(table['fields'], ['market', 'industry', 'eps', 'bps', 'dps', 'issued_common'])
+        self.assertGreater(len(table['companies']), 2000)
+        self.assertTrue(all(zero_stockinfo.CODE.fullmatch(code) and len(row) == 6 and row[1] for code, row in table['companies'].items()))
 
     def test_route_validates_code_caches_and_hides_provider_errors(self):
-        good = zero_stockinfo.collect('005930', NOW, fetch=serve(info(), TREND))
+        good = zero_stockinfo.collect('005930', NOW)
         with mock.patch.object(zero_stockinfo, 'collect', return_value=good) as collect:
             first, second = call('GET', 'api/stock-info', b'code=005930'), call('GET', 'api/stock-info', b'code=005930')
         self.assertEqual((first.status_code, second.body), (200, first.body))

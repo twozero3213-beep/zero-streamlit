@@ -29,6 +29,7 @@ import urllib.error
 
 # Regex patterns
 RE_KR_CODE = re.compile(r"^\d{6}$")
+RE_KR_LISTED = re.compile(r"^\d[0-9A-Z]{5}$")  # newer listings carry letters, such as 0001A0
 RE_US_CODE = re.compile(r"^[A-Z][A-Z0-9.-]{0,14}$")
 RE_IDENTITY = re.compile(r"^(KR:\d{6}|US:[A-Z][A-Z0-9.-]{0,14})$")
 
@@ -74,7 +75,7 @@ MAX_QUOTE_BODY_BYTES = 1_000_000
 FSC_SERVICES = ("GetStockSecuritiesInfoService_V3/getStockPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETFPriceInfo_V3",
                 "GetSecuritiesProductInfoService_V3/getETNPriceInfo_V3")
-FSC_FIELDS = ("basDt", "srtnCd", "itmsNm", "clpr", "vs", "fltRt")
+FSC_FIELDS = ("basDt", "srtnCd", "itmsNm", "clpr", "vs", "fltRt", "mrktTotAmt", "trPrc", "high52", "low52")  # the last two are computed
 # The hosted app holds no data.go.kr key; scripts/publish_fsc_closes.py uploads the same closes from the owner's PC.
 FSC_PUBLISHED_URL = "https://raw.githubusercontent.com/twozero3213-beep/zero-streamlit/market-data/fsc_closes.json"
 FSC_TTL_SECONDS = 3600
@@ -345,7 +346,7 @@ def _read_fsc_rows(service, key, **query):
 
 def _fsc_quote(row, date):
     code, price = row.get("srtnCd"), _quote_number(row.get("clpr"))
-    if not isinstance(code, str) or not RE_KR_CODE.fullmatch(code) or row.get("basDt") != date or price is None or price <= 0:
+    if not isinstance(code, str) or not RE_KR_LISTED.fullmatch(code) or row.get("basDt") != date or price is None or price <= 0:
         return None
     diff = _quote_number(row.get("vs"))
     return {
@@ -360,6 +361,10 @@ def _fsc_quote(row, date):
         "previous_close": _quote_number(price - diff) if diff is not None and price - diff > 0 else None,
         "market_time": None,
         "base_date": f"{date[:4]}-{date[4:6]}-{date[6:]}",
+        "market_cap": _quote_number(row.get("mrktTotAmt")),
+        "trading_value": _quote_number(row.get("trPrc")),
+        "high52": _quote_number(row.get("high52")),
+        "low52": _quote_number(row.get("low52")),
         "source": "FSC_DAILY_CLOSE",
     }
 
@@ -415,7 +420,7 @@ def _fetch_from_fsc_kr(code: str, env: dict, *, deadline=None) -> dict | None:
     """Latest published closing price from the Financial Services Commission (not a live price)."""
     deadline = _quote_deadline(deadline)
     key = env.get("DATA_GO_KR_SERVICE_KEY") or os.environ.get("DATA_GO_KR_SERVICE_KEY")
-    if not RE_KR_CODE.fullmatch(code):
+    if not RE_KR_LISTED.fullmatch(code):
         return None
     with _FSC_CHANGED:
         now = time.monotonic()
@@ -426,6 +431,13 @@ def _fetch_from_fsc_kr(code: str, env: dict, *, deadline=None) -> dict | None:
         _FSC_CHANGED.wait_for(lambda: code in _FSC["quotes"] or not _FSC["loading"],
                               timeout=max(0, min(deadline, _FSC["wait_until"]) - time.monotonic()))
         return _FSC["quotes"].get(code)
+
+
+def daily_close(code):
+    """One Korean close and the whole table it belongs to, for the hosted stock facts."""
+    quote = _fetch_from_fsc_kr(code, {})
+    with _FSC_CHANGED:
+        return quote, dict(_FSC["quotes"])
 
 
 def _get_kis_token(env: dict, *, deadline=None) -> tuple[str | None, str, str]:

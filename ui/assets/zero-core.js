@@ -263,11 +263,11 @@
     return date ? '국내 시세는 ' + Number(date.slice(5, 7)) + '월 ' + Number(date.slice(8)) + '일 종가예요. 자료: 금융위원회.' : null;
   }
 
-  // 선택한 가격에 다른 원천의 등락·시각을 붙이지 않는다.
+  // 선택한 가격에 다른 원천의 등락·시각·기준일을 붙이지 않는다.
   function stockSnapshot(quote, card, info) {
-    if (num(quote?.price) > 0) return {price: num(quote.price), changePercent: Number.isFinite(quote.changePercent) ? quote.changePercent : null, at: quote.at || null};
+    if (num(quote?.price) > 0) return {price: num(quote.price), changePercent: Number.isFinite(quote.changePercent) ? quote.changePercent : null, at: quote.at || null, closeDate: quote.closeDate || null};
     if (card?.quote?.status === 'AVAILABLE' && num(card.quote.price) > 0) return {price: num(card.quote.price), changePercent: null, at: card.quote.as_of || null};
-    if (num(info?.price) > 0) return {price: num(info.price), changePercent: Number.isFinite(info.change_rate) ? info.change_rate : null, at: null};
+    if (num(info?.price) > 0) return {price: num(info.price), changePercent: Number.isFinite(info.change_rate) ? info.change_rate : null, at: null, closeDate: closeDate({base_date: info.price_date})};
     return null;
   }
 

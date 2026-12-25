@@ -14,6 +14,7 @@ ZERO 포트폴리오 화면(로컬 `127.0.0.1:8765`와 같은 화면)을 Streaml
 - `zero_headlines.py` — `/zero/api/headlines`: 뉴스 검색 결과 제목만 요청 때 모아 1분 캐시(https 링크만, 전부 실패하면 캐시하지 않고 503).
 - `zero_research.py` — `/zero/api/desk`를 읽을 때 서버 공통 작업 하나가 공식 보고서·지표를 15분마다 확인한다. 첫 응답은 기존 값을 반환하고 실패한 값·원래 조회 시각·검토 기록은 보존한다. BLS 최근 관측은 1시간, 과거 이력은 7일 캐시하며 무인증 25회/일 한도를 제한한다. 제공자 발표가 있어야 관측값이 바뀐다.
 - `zero_macro.py`, `zero_gauges.py`, `zero_reports.py`, `zero_statistics.py`, `briefing_sources.json`은 빌더가 지정된 Git 추적 수집기·순수 함수에서 생성한다. 소유자 CLI·원장·인증 파일 로더는 포함하지 않는다.
+- `zero_stockinfo.py` — `/zero/api/stock-info`: 종목 핵심 숫자와 같은 업종. 종가 파일(아래 배포 절)과 `stock_facts.json`만 읽고 외부 화면을 긁지 않는다. `stock_facts.json`(시장, 업종, 주당순이익, 주당순자산, 주당배당금)은 원본 저장소의 `scripts/build_stock_facts.py <사업연도> <이 폴더>/stock_facts.json`으로 매년 4월에 다시 만든다.
 - `build_ui.py` — `ui/`를 다시 만든다. 화면은 zero-bot 0.7.0의 새 화면(홈, 내 주식, 발견, 더보기)이다.
 - `/zero/api/decade` — 10년 전 1억원을 넣었다면(S&P 500, TQQQ, SOXL, SCHD) 참고 계산. `zero/decade_reference.py`, 키 없음, 6시간 캐시.
   닉네임 계정 서버 주소는 환경변수 `ZERO_LOBBY_API`로 주입한다(현재 `https://zero-lobby.zero-cloudflare.workers.dev`, zero-bot의 `scripts/build_lobby_worker.py`로 만든 Worker). 비우면 가입 버튼은 "준비 중"이다. 빌드 때 이 값을 빼먹으면 가입이 꺼지니 주의.

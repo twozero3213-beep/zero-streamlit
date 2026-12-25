@@ -525,22 +525,6 @@
       el('span', {class: 'range-ends'}, el('small', {text: '52주 최저 ' + C.priceText(low, 'KRW')}), el('small', {text: '최고 ' + C.priceText(high, 'KRW')})));
   }
 
-  // 최근 5거래일 투자자별 순매수(주식 수). 막대 길이는 그 5일 안에서 가장 큰 값 기준.
-  function investorBlock(rows) {
-    const recent = (rows || []).slice(0, 5).filter((row) => ['individual', 'foreign', 'institution'].every((key) => Number.isFinite(row[key])));
-    if (!recent.length) return null;
-    const widest = Math.max(...recent.flatMap((row) => [row.individual, row.foreign, row.institution].map(Math.abs)), 1);
-    const cell = (value) => {
-      const bar = el('span', {class: 'mini-bar tone-bg-' + C.direction(value)});
-      bar.style.setProperty('width', Math.max(2, Math.abs(value) / widest * 100).toFixed(1) + '%');
-      return el('td', {}, bar, el('small', {class: 'tone-' + C.direction(value), text: (value > 0 ? '+' : '') + Math.round(value / 1000).toLocaleString('ko-KR') + '천'}));
-    };
-    const table = el('table', {class: 'flow'},
-      el('thead', {}, el('tr', {}, el('th', {scope: 'col', text: '날짜'}), el('th', {scope: 'col', text: '개인'}), el('th', {scope: 'col', text: '외국인'}), el('th', {scope: 'col', text: '기관'}))),
-      el('tbody', {}, recent.map((row) => el('tr', {}, el('th', {scope: 'row', text: String(row.date).slice(5)}), cell(row.individual), cell(row.foreign), cell(row.institution)))));
-    return U.section('누가 사고 팔았나', el('div', {class: 'table-scroll'}, table), U.note('최근 5거래일 순매수 주식 수예요. 빨강은 산 쪽, 파랑은 판 쪽이 많았다는 뜻이에요.'));
-  }
-
   function newsBlock(title, items, note, original) {
     const rows = [...items.filter((item) => item?.title).slice(0, 6), original].filter(Boolean).map((item) => {
       const meta = [item.publisher || item.source, C.ageText(item.published_at)].filter(Boolean).join(', ');
@@ -623,9 +607,9 @@
         fact('PER', Number.isFinite(facts.per) ? C.cut2(facts.per) + '배' : null),
         fact('PBR', Number.isFinite(facts.pbr) ? C.cut2(facts.pbr) + '배' : null),
         fact('배당수익률', Number.isFinite(facts.dividend_yield) ? C.cut2(facts.dividend_yield) + '%' : null),
-        fact('외국인 보유', Number.isFinite(facts.foreign_rate) ? C.cut2(facts.foreign_rate) + '%' : null),
         fact('거래대금', facts.trading_value ? facts.trading_value + '원' : null)),
-      U.note((info.source?.label || '공개 시세') + ' 기준이에요. PER은 주가가 이익의 몇 배인지, PBR은 순자산의 몇 배인지를 뜻해요.')) : null;
+      U.note((info.source?.label || '공개 시세') + ' 기준이에요. PER은 주가가 이익의 몇 배인지, PBR은 순자산의 몇 배인지를 뜻해요.'
+        + (Number.isFinite(facts.per) && Number.isFinite(facts.pbr) ? '' : ' 적자이거나 주식 수가 크게 바뀐 회사, 펀드처럼 계산할 수 없는 값은 비워 둬요.'))) : null;
 
     const usFacts = kr ? null : el('div', {});
 
@@ -637,18 +621,23 @@
         .map(([label, href]) => el('li', {class: 'row'}, el('a', {class: 'row-main', href, target: '_blank', rel: 'noopener noreferrer', text: label})))),
       U.note('ZERO는 리포트를 모아 오지 않고 원문 사이트로 연결해요. 종목 이름으로 찾아보세요.')) : null;
 
+    // 투자자별 순매수는 무료로 다시 쓸 수 있는 공개 자료가 없어 원문 화면으로만 연결한다.
+    const investorLink = kr ? U.section('누가 사고 팔았나',
+      el('ul', {class: 'rows'}, el('li', {class: 'row'}, el('a', {class: 'row-main', href: 'https://stock.naver.com/domestic/stock/' + code + '/total', target: '_blank', rel: 'noopener noreferrer', text: '네이버페이 증권에서 보기'}))),
+      U.note('개인, 외국인, 기관의 순매수와 외국인 보유율은 다시 쓸 수 있게 공개된 자료를 찾지 못해 원문으로 연결해요.')) : null;
+
     const peers = (info?.peers || []).filter((peer) => /^[0-9A-Z]{6}$/.test(peer?.code));
     const peerBlock = peers.length ? U.section('같은 업종 종목', el('ul', {class: 'rows'}, peers.map((peer) => U.stockRow({
       id: 'KR:' + peer.code, name: peer.name, sub: peer.market || '', value: C.priceText(C.num(peer.price), 'KRW'), percent: Number.isFinite(peer.change_rate) ? peer.change_rate : undefined
-    })))) : null;
+    }))), U.note('거래소 상장회사 목록의 업종이 같은 회사를 시가총액이 큰 순서로 보여 줘요.')) : null;
 
     const newsHost = el('div', {class: 'column'});
     stockRoot.replaceChildren(
       el('a', {class: 'back', href: '#discover'}, U.icon('back', 18), '발견'),
       head, priceLine,
-      U.note(quote?.closeDate ? C.closeNote([quote]) : stamp ? stamp + ' 기준, 공개 시세라 조금 늦을 수 있어요.' : '시세 기준 시각을 확인하지 못했어요.'),
+      U.note(snapshot?.closeDate ? C.closeNote([snapshot]) : stamp ? stamp + ' 기준, 공개 시세라 조금 늦을 수 있어요.' : '시세 기준 시각을 확인하지 못했어요.'),
       el('div', {class: 'columns'},
-        el('div', {class: 'column'}, disputeBlock, chartBlock, factBlock || usFacts, drawdownHost, investorBlock(info?.investors)),
+        el('div', {class: 'column'}, disputeBlock, chartBlock, factBlock || usFacts, drawdownHost, investorLink),
         el('div', {class: 'column'}, companyBlock(company), newsHost, researchLinks, peerBlock)));
     drawChart(chartHost, id, range);
     drawStockDrawdown(drawdownHost, id, token);

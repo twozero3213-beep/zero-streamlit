@@ -336,13 +336,6 @@ a.row-main:hover strong, button.row-main:hover strong { text-decoration: underli
 .range-track i { position: absolute; top: -4px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--action); border: 2px solid var(--surface); }
 .range-ends { display: flex; justify-content: space-between; color: var(--sub); }
 
-.table-scroll { overflow-x: auto; }
-.flow { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
-.flow th, .flow td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: middle; }
-.flow thead th { color: var(--sub); font-weight: 600; font-size: 0.875rem; }
-.flow tbody th { font-weight: 500; color: var(--sub); white-space: nowrap; }
-.flow td { min-width: 84px; }
-.mini-bar { display: block; height: 6px; border-radius: 3px; margin-bottom: 3px; }
 
 /* ---- 지표 ---- */
 .gauge { display: grid; gap: 2px; width: 120px; }
@@ -478,7 +471,6 @@ button, a, input, select, summary { scroll-margin-block: 1rem 7rem; }
 .legend span { overflow: visible; text-overflow: clip; white-space: normal; }
 .legend li { align-items: baseline; }
 .range-ends { flex-wrap: wrap; gap: 8px; }
-.table-scroll { max-width: 100%; overscroll-behavior-inline: contain; }
 .field { grid-template-columns: minmax(0, 1fr); }
 .field-box { min-width: 0; max-width: 100%; }
 .field-box input, .field select { width: 100%; max-width: 100%; min-width: 0; }
