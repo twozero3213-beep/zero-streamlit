@@ -119,8 +119,9 @@
         heart: true
       });
     });
-    const day = (universe.collected_at || '').slice(0, 10);
-    host.replaceChildren(picker, el('ul', {class: 'rows'}, rows), U.note('시가총액이 큰 순서예요' + (day ? '(' + day + ' 수집).' : '.') + ' 순위는 사라는 뜻이 아니에요.'));
+    const collected = (universe.collected_at || '').slice(0, 10);
+    const day = universe.market_date ? universe.market_date + ' 종가 기준' : collected && collected + ' 수집';
+    host.replaceChildren(picker, el('ul', {class: 'rows'}, rows), U.note('시가총액이 큰 순서예요' + (day ? '(' + day + ').' : '.') + ' 순위는 사라는 뜻이 아니에요.'));
   }
 
   // ---- 공시와 시장 관심 -----------------------------------------------------------------------
