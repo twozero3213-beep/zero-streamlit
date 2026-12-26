@@ -15,7 +15,7 @@ BOARD_URL = 'https://mods.go.kr/board.es'
 CALENDAR_URL = 'https://mods.go.kr/newsPln.es'
 MAX_BYTES = 2_000_000
 _BLS_IDS = ('CES0000000001', 'LNS14000000', 'CUUR0000SA0', 'WPUFD4', 'CES0500000003')
-_FRED_IDS = ('PCEPI', 'INDPRO', 'A191RL1Q225SBEA')
+_FRED_IDS = ('PCEPI', 'INDPRO', 'A191RL1Q225SBEA', 'VIXCLS', 'DGS2', 'DGS10')
 _BOARDS = {'210': 'a10301030100', '213': 'a10301040200', '216': 'a10301050100'}
 _ERRORS = {'ENDPOINT_FORBIDDEN', 'HTTP_REDIRECT_BLOCKED', 'HTTP_RATE_LIMITED', 'HTTP_STATUS_ERROR',
            'RESPONSE_TOO_LARGE', 'NETWORK_ERROR', 'PROVIDER_SCHEMA_INVALID', 'TRANSPORT_UNAVAILABLE'}
@@ -300,7 +300,7 @@ def collect_macro(*, transport=None, now=None):
     output = []
     for identity, name, unit, seasonal, basis, sid, kind in specs:
         row = _base(identity, name, 'US', unit, seasonal, basis, BLS_URL, at)
-        row['release_url'] = 'https://www.bls.gov/schedule/2026/home.htm'
+        row['release_url'] = f'https://www.bls.gov/schedule/{at.year}/home.htm'
         row['limitations'] += bls_errors
         _finish(row, _transform(list(raw[sid].items()), kind))
         if bls_errors and row['status'] == 'AVAILABLE':

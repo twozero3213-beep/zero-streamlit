@@ -29,7 +29,7 @@ class TrendTests(unittest.TestCase):
         self.assertIsNotNone(importlib.util.find_spec('zero_trend_providers'), 'provider sidecar is missing')
         self.providers = importlib.import_module('zero_trend_providers')
         self.service = importlib.import_module('zero_trends')
-        proxy._cache.clear()
+        proxy._cache.clear(); proxy._failed.clear()
 
     def assert_safe(self, result):
         for word in result['safe_keywords'] + [result['safe_keyword']]:

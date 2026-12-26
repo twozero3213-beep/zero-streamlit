@@ -10,14 +10,14 @@ class PublicResearchTests(unittest.TestCase):
         zero_research._snapshot = {}
         zero_research._running = False
         zero_research._next_check = 999999999999
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
 
     def test_desk_reads_check_public_sources_instead_of_only_saved_snapshot(self):
         base = {'macro': [], 'news': [], 'companies': [], 'charts': []}
         with mock.patch.object(zero_proxy, 'fetch', return_value=base), mock.patch.object(zero_research, 'overlay', return_value={**base, 'refresh': {'state': 'UPDATING'}}) as refresh:
             response = json.loads(zero_proxy.get_public('/api/desk', {}))
         self.assertEqual(response['refresh']['state'], 'UPDATING')
-        refresh.assert_called_once_with(base, copy=False)  # freshly parsed JSON is private, so no second deep copy
+        refresh.assert_called_once_with({'macro': [], 'news': []}, copy=False)  # freshly parsed JSON is private, so no second deep copy
 
     def test_new_values_preserve_other_sections_and_original_record_time(self):
         old = {'id':'US_CPI', 'latest_value':'2', 'history':[{'period':'2026-08','value':'2'}], 'retrieved_at':'2026-10-01T00:00:00+00:00'}

@@ -26,6 +26,7 @@
     "api.cohere.com"
   ],
   "hosts": {
+    "ownership.internal": ["OWN_SERVICE", "Internal fixed-ID SQLite Durable Object binding, not a public network endpoint; existing Cloudflare Free plan"],
     "apewisdom.io": ["FREE_NO_KEY", "Documented public stock-mention aggregates; provider update time unknown; no user posts collected"],
     "www.reddit.com": ["REFERENCE_LINK", "Community links only; RSS support ended 2026-11-13"],
     "insight.factset.com": [

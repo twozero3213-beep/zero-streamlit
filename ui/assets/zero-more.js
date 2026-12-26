@@ -40,6 +40,10 @@
     return el('span', {class: 'gauge'}, el('span', {class: 'gauge-track'}, band, dot), el('small', {text: info.label}));
   }
 
+  const olderThan = (date, days) => /^\d{4}-\d{2}-\d{2}$/.test(date || '') && Date.now() - Date.parse(date) > days * 86400000;
+  // 날짜로 적힌 값은 매일 나오는 지표다. 일주일이 넘었으면 지금 값으로 읽히지 않게 알린다.
+  const oldDaily = (item) => olderThan(item.latest_period, 7);
+
   function macroDetail(item) {
     const values = C.historyValues(item.history), trend = C.trendOf(item.latest_value, item.previous_value), info = C.gauge(item.latest_value, item.statistics);
     // 참고 시나리오가 있으면 높을 때·낮을 때 설명이 그 안에 들어 있다.
@@ -47,6 +51,7 @@
     const parts = [
       el('p', {class: 'hero-total', text: valueText(item, item.latest_value)}),
       el('p', {class: 'note', text: (COUNTRY[item.country] || '') + ' ' + (item.latest_period || '') + ' 관측' + (trend ? ', 직전보다 ' + C.diffText(trend.diff) : '')}),
+      oldDaily(item) ? U.note('매일 바뀌는 지표인데 ' + item.latest_period + ' 뒤의 값을 아직 받지 못했어요. 지금 값은 원문에서 확인해 주세요.') : null,
       info ? gaugeBar(info) : null,
       values.length >= 2 ? U.sparkline(values, trend?.dir || 'flat', 560, 140) : null,
       item.explanation ? el('p', {text: item.explanation}) : null,
@@ -69,7 +74,7 @@
       const trend = C.trendOf(item.latest_value, item.previous_value), info = C.gauge(item.latest_value, item.statistics);
       const line = U.sparkline(C.historyValues(item.history).slice(-36), trend?.dir || 'flat');
       const button = el('button', {type: 'button', class: 'row-main', onclick: () => macroDetail(item)},
-        el('span', {class: 'row-name'}, el('strong', {text: item.name}), el('small', {text: (COUNTRY[item.country] || '') + ' ' + (item.latest_period || '')})),
+        el('span', {class: 'row-name'}, el('strong', {text: item.name}), el('small', {text: (COUNTRY[item.country] || '') + ' ' + (item.latest_period || '') + (oldDaily(item) ? ', 지난 값' : '')})),
         el('span', {class: 'row-spark'}, line, info ? gaugeBar(info) : null),
         el('span', {class: 'row-value'}, el('strong', {text: valueText(item, item.latest_value)}),
           trend ? el('span', {class: 'change tone-' + trend.dir, text: C.diffText(trend.diff)}) : null));
@@ -84,7 +89,7 @@
     const kinds = ['사실', '사실', '사실', '영향', '다음에 볼 것'];
     const lines = (item.core_sentences || []).map((text, index) => el('li', {}, el('small', {text: kinds[index] || ''}), el('p', {text})));
     const sources = (item.sources || []).filter((source) => /^https:\/\//.test(source?.url || '')).map((source) => el('a', {class: 'button ghost', href: source.url, target: '_blank', rel: 'noopener noreferrer', text: (source.label || '원문') + ' 열기'}));
-    U.sheet(item.title, [el('ol', {class: 'digest'}, lines), ...sources, U.note('원문에서 확인한 내용을 다섯 문장으로 줄였어요. 예측이 아니에요.')]);
+    U.sheet(item.title, [el('ol', {class: 'digest'}, lines), ...sources, U.note('앞의 세 문장은 원문 내용이고 뒤의 두 문장은 ZERO의 해석이에요. ' + (item.release_date ? item.release_date + ' 발표를 정리했어요. ' : '') + '예측이 아니에요.')]);
   }
 
   async function news(token) {
@@ -98,9 +103,11 @@
         el('strong', {text: U.plain(item.title_ko || item.title)}),
         el('small', {text: [item.publisher, C.ageText(item.published_at), item.title_ko && item.title_ko !== item.title ? '번역' : null].filter(Boolean).join(', ')}))))),
       U.note('제목만 모았어요. 누르면 원문이 새 창으로 열려요.')) : null;
+    const latest = digests.map((item) => item.release_date || '').sort().at(-1);
     const digestBlock = digests.length ? U.section('핵심 정리', el('ul', {class: 'rows'}, digests.map((item) => el('li', {class: 'row'},
       el('button', {type: 'button', class: 'row-main stacked', onclick: () => digest(item)},
-        el('strong', {text: item.title}), el('small', {text: [item.category, item.release_date].filter(Boolean).join(', ')})))))) : null;
+        el('strong', {text: item.title}), el('small', {text: [item.category, item.release_date].filter(Boolean).join(', ')}))))),
+      olderThan(latest, 30) ? U.note('가장 최근 정리는 ' + latest + ' 발표예요. 그 뒤 발표는 아직 정리하지 않았어요.') : null) : null;
     if (!liveBlock && !digestBlock) { page('뉴스', U.empty('뉴스를 불러오지 못했어요.')); return; }
     page('뉴스', el('div', {class: 'columns'}, el('div', {class: 'column'}, liveBlock), el('div', {class: 'column'}, digestBlock)));
   }
@@ -188,18 +195,14 @@
     return block;
   }
 
-  // 적립식으로 많이 모으는 미국 ETF. 종목 화면과 같은 1년 일봉을 쓴다.
-  const SAVINGS_ETFS = [['US:SPY', 'SPY(S&P 500)'], ['US:SCHD', 'SCHD(미국 배당)'], ['US:TQQQ', 'TQQQ(나스닥 3배)']];
+  // 종목 화면과 같은 1년 일봉을 쓴다. 저장된 옛 일봉을 섞으면 종목마다 기간이 달라진다.
+  const SAVINGS = [['KR:005930', '삼성전자'], ['KR:247540', '에코프로비엠'], ['US:NVDA', '엔비디아'], ['US:SPY', 'SPY(S&P 500)'], ['US:SCHD', 'SCHD(미국 배당)'], ['US:TQQQ', 'TQQQ(나스닥 3배)']];
 
   async function savingsCalc() {
-    const [desk, ...etfs] = await Promise.all([D.desk(), ...SAVINGS_ETFS.map(([id]) => U.api('api/chart?identity=' + encodeURIComponent(id) + '&range=1Y', 300))]);
-    const names = new Map((desk?.companies || []).map((company) => [company.id, company.name]));
-    const charts = [
-      ...(desk?.charts || []).filter((chart) => chart.interval === '1d' && Array.isArray(chart.bars) && chart.bars.length > 40)
-        .map((chart) => ({id: chart.id, name: names.get(chart.id) || chart.id, currency: chart.currency, bars: chart.bars.map((bar) => ({at: String(bar.at || ''), close: C.num(bar.close)}))})),
-      ...etfs.map((data, index) => data?.status === 'AVAILABLE' && data.identity === SAVINGS_ETFS[index][0] && Array.isArray(data.bars) && data.bars.length > 40
-        ? {id: data.identity, name: SAVINGS_ETFS[index][1], currency: data.currency, bars: data.bars.filter((bar) => Number.isFinite(bar?.time)).map((bar) => ({at: new Date(bar.time * 1000).toISOString(), close: C.num(bar.close)}))}
-        : null).filter(Boolean)];
+    const loaded = await Promise.all(SAVINGS.map(([id]) => U.api('api/chart?identity=' + encodeURIComponent(id) + '&range=1Y', 300)));
+    const charts = loaded.map((data, index) => data?.status === 'AVAILABLE' && data.identity === SAVINGS[index][0] && Array.isArray(data.bars) && data.bars.length > 40
+      ? {id: data.identity, name: SAVINGS[index][1], currency: data.currency, bars: data.bars.filter((bar) => Number.isFinite(bar?.time)).map((bar) => ({at: new Date(bar.time * 1000).toISOString(), close: C.num(bar.close)}))}
+      : null).filter(Boolean);
     if (!charts.length) return null;
     const select = el('select', {id: 'sp-stock', 'aria-label': '종목'}, charts.map((chart) => el('option', {value: chart.id, text: chart.name})));
     const out = el('div', {class: 'calc-out'});
@@ -227,7 +230,7 @@
         el('div', {}, el('dt', {text: '평균 산 가격'}), el('dd', {text: money(result.averageCost)}))));
     };
     const block = U.section('주식 모으기 계산기', el('div', {class: 'fields'}, el('label', {class: 'field', for: 'sp-stock'}, el('span', {text: '종목'}), select), amount), out,
-      U.note('저장된 일봉을 되돌려 본 결과예요. 수수료, 세금, 배당은 넣지 않았고 소수점 매수를 가정했어요. 앞으로도 같다는 뜻은 아니에요. 미국 ETF는 Yahoo Finance 1년 일봉이에요.'));
+      U.note('최근 1년 종가로 되돌려 본 결과예요. 수수료, 세금, 배당은 넣지 않았고 소수점 매수를 가정했어요. 앞으로도 같다는 뜻은 아니고 원금을 잃을 수 있어요. 자료: 국내는 금융위원회, 미국은 Yahoo Finance.'));
     block.addEventListener('input', paint);
     paint();
     return block;
@@ -293,6 +296,7 @@
     paint();
     page('ZERO에게 물어보기',
       el('section', {class: 'block'}, log, el('form', {class: 'chat-form', onsubmit: submit}, input, send), status),
+      U.note('질문과 최근 대화는 답을 만들려고 Cloudflare의 AI 서버로 보내요. ZERO는 대화를 저장하지 않아요. 이름, 연락처, 계좌번호는 쓰지 마세요.'),
       U.note('AI가 만든 답이라 틀릴 수 있어요. 투자 권유가 아니고, 내 계좌나 실제 시세를 조회하지 못해요. 무료 한도 안에서만 동작해서 하루 사용량이 정해져 있어요.'));
   }
 
@@ -307,9 +311,10 @@
       U.section('금액', el('p', {}, '다른 사람과 화면을 볼 때 자산 금액을 가릴 수 있어요. 수익률은 그대로 보여요.'), hide),
       U.section('자료 기준',
         el('p', {}, 'ZERO는 공부와 참고용이에요. 주문을 내지 않고, 투자 권유를 하지 않아요.'),
-        el('p', {}, '내 주식은 한국투자증권 모의 계좌 기록으로 만든 1억원 참고 포트폴리오예요.'),
+        el('p', {}, '모의 투자는 한국투자증권 모의 계좌 기록으로 만든 1억원 참고 포트폴리오예요.'),
         el('p', {}, '시세와 순위는 공개 자료라 조금 늦을 수 있어요. 값을 확인하지 못한 칸은 비워 두고, 지어내지 않아요.'),
-        el('p', {}, '관심 종목, 화면 색, 학교 진도는 이 브라우저에만 저장돼요.')));
+        el('p', {}, '관심 종목, 최근 본 종목, 화면 색, 학교 진도는 이 브라우저에만 저장돼요.'),
+        el('p', {}, el('a', {class: 'public-link', href: 'assets/third-party-notices.txt', target: '_blank', rel: 'noopener', text: '자료 출처와 이용 조건 보기'}))));
   }
 
   const PAGES = {macro, news, reports, study, ask, settings};

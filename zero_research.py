@@ -108,6 +108,12 @@ def _refresh(previous):
             _running = False
 
 
+def health():
+    """When the public sources were last checked and which of them failed; for the status page and the scheduled check."""
+    with _lock:
+        return {key: _snapshot.get(key) for key in ('state', 'checked_at', 'failed')}
+
+
 def overlay(base, copy=True):
     """Respond immediately with prior values while one server-wide check runs.
 

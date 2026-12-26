@@ -34,7 +34,7 @@ def feed(*items):
 
 class StockNewsTests(unittest.TestCase):
     def tearDown(self):
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
 
     def test_filings_come_from_dart_newest_first_with_original_links(self):
         asked = []
@@ -73,7 +73,7 @@ class StockNewsTests(unittest.TestCase):
             first, second = call('GET', 'api/stock-news', b'code=005930'), call('GET', 'api/stock-news', b'code=005930')
         self.assertEqual((first.status_code, second.body, json.loads(first.body)['scope']), (200, first.body, 'PUBLIC_STOCK_DISCLOSURES'))
         collect.assert_called_once_with('005930')
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
         with mock.patch.object(zero_stocknews, 'collect', side_effect=OSError('SECRET-TOKEN-XYZ-31415')):
             response = call('GET', 'api/stock-news', b'code=005930')
         self.assertEqual((response.status_code, json.loads(response.body)), (503, {'error': 'STOCK_NEWS_UNAVAILABLE'}))

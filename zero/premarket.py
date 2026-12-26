@@ -28,6 +28,9 @@ ITEMS = (
     ('CL=F', 'WTI 유가', '미국 원유 1배럴 값이에요. 정유·항공·화학 회사의 비용과 이어져요.', 'oil'),
     ('^VIX', 'VIX(미국 변동성 지수)', 'S&P 500 옵션 가격으로 계산한 앞으로 30일 흔들림 예상치예요. 클수록 흔들림을 크게 본다는 뜻이에요.', 'index'),
 )
+# 가격 칸이 비어 오는 미국 휴장일. 해마다 12월에 다음 해를 더한다(zero-core.js의 HOLIDAYS.US와 같다).
+HOLIDAYS = {'2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06',
+            '2027-11-25', '2027-12-24'}
 _cache = {'at': 0.0, 'body': None}
 _failure = {'at': 0.0, 'body': None}
 _lock = threading.Lock()
@@ -68,7 +71,11 @@ def reading(payload, *, symbol=None, now=None):
             return None
         if any(not _finite(at) or at <= 0 for at in stamps) or any(a >= b for a, b in zip(stamps, stamps[1:])):
             return None
-        if not 0 <= stamp - stamps[-1] < 86400 or stamp > (now or datetime.now(timezone.utc)).timestamp():
+        # 휴장일의 빈 칸만 뺀다. 다른 날의 빈 칸은 누락이라 그대로 두고 아래에서 거절한다.
+        kept = [(at, close) for at, close in zip(stamps, closes)
+                if close is not None or datetime.fromtimestamp(at, timezone.utc).date().isoformat() not in HOLIDAYS]
+        stamps, closes = [at for at, _ in kept], [close for _, close in kept]
+        if len(closes) < 2 or not 0 <= stamp - stamps[-1] < 86400 or stamp > (now or datetime.now(timezone.utc)).timestamp():
             return None
         if not all(_finite(value) and value > 0 for value in closes[-2:]) or round(closes[-1], hint) != round(price, hint):
             return None

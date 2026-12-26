@@ -1,4 +1,4 @@
-/* 내 주식: 총자산과 수익, 비중 막대, 보유 종목 목록, 같은 날 지수에 넣었다면 비교, 계산 기준. */
+/* 모의 투자: 총자산과 수익, 비중 막대, 보유 종목 목록, 같은 날 지수에 넣었다면 비교, 계산 기준. */
 (() => {
   'use strict';
   const C = window.ZeroCore, U = window.ZeroUI, D = window.ZeroData;
@@ -8,7 +8,7 @@
 
   function summary(view) {
     const today = view.todayPnl === null ? null
-      : el('p', {class: 'hero-today tone-' + C.direction(view.todayPnl)}, '오늘 ', U.amounts.text(C.signed(view.todayPnl, 0) + '원'), ' (', C.percentText(view.todayPercent), ')');
+      : el('p', {class: 'hero-today tone-' + C.direction(view.todayPnl)}, '전 거래일보다 ', U.amounts.text(C.signed(view.todayPnl, 0) + '원'), ' (', C.percentText(view.todayPercent), ')');
     const facts = el('dl', {class: 'facts'},
       el('div', {}, el('dt', {text: '처음 넣은 돈'}), el('dd', {text: U.amounts.text(C.wonText(view.capital))})),
       el('div', {}, el('dt', {text: '지금까지 손익'}), el('dd', {class: 'tone-' + C.direction(view.gain), text: U.amounts.text(C.signed(view.gain, 0) + '원') + ' (' + C.percentText(view.returnPercent) + ')'})),
@@ -87,8 +87,8 @@
       'ZERO가 1억원으로 시작한 참고 포트폴리오예요. 한국투자증권 모의 계좌 기록을 바탕으로 하고 실제 주문은 없어요.',
       view.live ? '가격은 공개 시세로 다시 계산했어요' + (priced ? '(' + priced + ').' : '.') : '시세를 새로 받지 못해 저장된 값을 보여 드려요' + (priced ? '(' + priced + ').' : '.'),
       view.closeNote,
-      view.fx ? '달러는 1달러 ' + C.cut2(view.fx).toLocaleString('ko-KR') + '원으로 바꿨어요' + (view.fxLive ? '.' : fxAt ? '(저장된 환율, ' + fxAt + ').' : '(저장된 환율).') : null,
-      '오늘 손익은 종목마다 가장 최근 거래일의 변동을 더한 값이에요. 미국 종목은 지난밤 장 기준이에요.',
+      view.fx ? '달러는 1달러 ' + C.cut2(view.fx).toLocaleString('ko-KR') + '원으로 바꿨어요' + (view.fxLive ? fxAt ? '(' + fxAt + ' 환율).' : '.' : fxAt ? '(저장된 환율, ' + fxAt + ').' : '(저장된 환율).') : null,
+      '전 거래일보다 얼마는 종목마다 가장 최근 거래일의 변동을 더한 값이에요. 국내와 미국의 거래일이 다를 수 있어요.',
       '남은 현금은 계획과 체결 기록으로 계산한 값이고 실제 결제 현금과 다를 수 있어요.'
     ].filter(Boolean);
     return el('details', {class: 'block details basis'}, el('summary', {text: '이 숫자는 어떻게 계산했나요'}), ...lines.map((line) => el('p', {text: line})));
@@ -136,7 +136,7 @@
   function render() {
     riskHost = el('div', {}, drawdown(lastView));
     root.replaceChildren(
-      el('h1', {class: 'page-title', text: '내 주식'}),
+      el('h1', {class: 'page-title', text: '모의 투자'}),
       el('div', {class: 'columns'},
         el('div', {class: 'column'}, summary(lastView), allocation(lastView), lastCompare),
         el('div', {class: 'column'}, holdings(lastView), riskHost, basis(lastView))));
@@ -146,12 +146,12 @@
     const token = ++paintToken;
     lastCompare = null; lastRisks = []; referenceAt = null;
     let risksStarted = false;
-    if (lastView) render(); else root.replaceChildren(el('h1', {class: 'page-title', text: '내 주식'}), U.loading());
+    if (lastView) render(); else root.replaceChildren(el('h1', {class: 'page-title', text: '모의 투자'}), U.loading());
     const show = (view) => {
       if (token !== paintToken) return;
       lastView = view;
       if (view && !view.live) referenceAt = view.pricedAt;
-      if (view) render(); else root.replaceChildren(el('h1', {class: 'page-title', text: '내 주식'}), U.empty('내 주식 자료를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'));
+      if (view) render(); else root.replaceChildren(el('h1', {class: 'page-title', text: '모의 투자'}), U.empty('모의 투자 자료를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.'));
       if (view && !risksStarted) { risksStarted = true; loadDrawdowns(token); }
     };
     const view = await D.portfolio(show);
@@ -167,5 +167,5 @@
   const redraw = () => { if (!root.hidden && lastView) render(); };
   document.addEventListener('zero-amounts-changed', redraw);
   document.addEventListener('zero-theme-changed', redraw);
-  U.route('stocks', {title: () => '내 주식', show: paint});
+  U.route('stocks', {title: () => '모의 투자', show: paint});
 })();

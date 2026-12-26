@@ -28,7 +28,7 @@ RSS = b'<rss xmlns:ht="https://trends.google.com/trending/rss"><channel><item><t
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
-        proxy._cache.clear()
+        proxy._cache.clear(); proxy._failed.clear()
         self.diag_patch = mock.patch.dict(discovery._diagnostic, {'last_errorcode':None,'provider_state':'NOT_PROBED','store_state':'UNKNOWN'}, clear=True)
         self.diag_patch.start()
         self.addCleanup(self.diag_patch.stop)
@@ -82,7 +82,7 @@ class DiscoveryTests(unittest.TestCase):
         collect.assert_called_once()
         self.assertEqual(call(query=b'q=private').status_code, 404)
         self.assertEqual(call('POST').status_code, 403)
-        proxy._cache.clear()
+        proxy._cache.clear(); proxy._failed.clear()
         with mock.patch.object(discovery, 'collect_trends', side_effect=ValueError('PRIVATE')):
             r = call()
         body = json.loads(r.body)
@@ -103,7 +103,7 @@ class DiscoveryTests(unittest.TestCase):
             with mock.patch.object(proxy.time, 'monotonic', return_value=3700):
                 self.assertEqual(proxy.get_trends(), first)
                 self.assertEqual(collect.call_count, 2)
-        proxy._cache.clear()
+        proxy._cache.clear(); proxy._failed.clear()
         entered, release, barrier = threading.Event(), threading.Event(), threading.Barrier(8)
         def collect_once():
             entered.set()

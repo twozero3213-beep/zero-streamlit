@@ -71,6 +71,7 @@ def build(source, checkout=None):
             if name == 'macro_sources.py':
                 code = code.replace('    at = now or datetime.now(timezone.utc)', '    from zero_research import read_bls\n    at = now or datetime.now(timezone.utc)')
                 code = code.replace('client.read(BLS_URL, payload=', 'read_bls(client, payload=')
+            code = code.replace('from zero.macro_sources import', 'from zero_macro import')
             code = code.replace('from zero.company_sources import NoRedirect', 'from zero_discovery import _NoRedirect as NoRedirect')
             code = code.replace('from zero.manager_journal import _url\n', '').replace('canonical = _url(url)', 'canonical = public_url(url)')
             code = code.replace("files('zero').joinpath('data/briefing_sources.json')", "Path(__file__).with_name('briefing_sources.json')")

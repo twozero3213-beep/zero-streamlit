@@ -15,7 +15,7 @@ import zero_discovery
 from zero import realtime_stock_quote as rq
 
 IDENTITY = re.compile(r'KR:\d[0-9A-Z]{5}')
-DAYS = {'1M': 31, '3M': 92, '1Y': 366}
+DAYS = {'1M': 31, '3M': 92, '1Y': 365}
 BASIS = 'FSC_SPLIT_ADJUSTED_DAILY_CLOSE_EX_DIVIDENDS'
 _LOAD = threading.Lock()  # a page asks for two ranges at once; the second waits for the first one's months
 

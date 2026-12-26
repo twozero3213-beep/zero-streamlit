@@ -37,18 +37,21 @@ DEFAULT_SITE = 'https://zero-portfolio.zero-cloudflare.workers.dev'
 UI = Path(__file__).parent / 'ui'
 RANGES = {'1D', '1W', '1M', '3M', '1Y', '5Y'}
 IDENTITY = re.compile(r'(US:[A-Z][A-Z0-9.-]{0,14}|KR:\d{6})')
-EVENT = re.compile(r'[A-Z][A-Z_]{0,39}')
 # path -> cache seconds; everything else is refused. live-quotes is the hosted "시세 새로고침".
-PLAIN = {'/api/portfolio': 60, '/api/team': 300, '/api/office': 60, '/api/research': 1800, '/api/desk': 1800,
-         '/api/funds': 1800, '/api/tqqq': 1800, '/api/institutions': 1800, '/api/live-quotes': 20}
+# Only what the screens read is open; the site's team, office, fund and advice routes stay closed here.
+PLAIN = {'/api/portfolio': 60, '/api/research': 1800, '/api/desk': 1800, '/api/tqqq': 1800, '/api/live-quotes': 20}
 MAX_BYTES = 12_000_000
 TRENDS_SECONDS = 3600
 STOCK_SECONDS = 60
 NEWS_SECONDS = 300
 HEADLINES_SECONDS = 60  # live news-search titles; collected here, not on the Cloudflare site
 
-_cache, _pending, _lock = {}, {}, threading.Lock()
+RETRY_SECONDS = 15  # a failed load is not repeated sooner
+STALE_SECONDS = 6 * 3600  # how long an expired answer may stand in for a failing source; every answer carries its own dates
+
+_cache, _pending, _failed, _lock = {}, {}, {}, threading.Lock()
 _upstream_slots = threading.BoundedSemaphore(4)
+_local_slots = threading.BoundedSemaphore(6)  # a stalled Cloudflare site must not block rankings, stock facts and headlines
 _quote_slots = threading.BoundedSemaphore(8)
 _signal_slots = threading.BoundedSemaphore(3)
 SIGNAL_DEADLINE_SECONDS = 9
@@ -95,7 +98,7 @@ def fetch(path):
             body = _read_body(request, deadline=time.monotonic() + 8, limit=2_000_000)
             gzipped = body.startswith(b'\x1f\x8b')
         else:
-            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=40) as response:
+            with urllib.request.build_opener(_NoRedirect()).open(request, timeout=15) as response:
                 body = response.read(MAX_BYTES + 1)
                 gzipped = response.headers.get('Content-Encoding') == 'gzip'
     except urllib.error.HTTPError as error:
@@ -133,8 +136,6 @@ def _upstream(path, query):
         raise Unavailable('NOT_PUBLIC')
     if path in PLAIN and not query:
         return path, PLAIN[path]
-    if path == '/api/team' and set(query) == {'event'} and EVENT.fullmatch(query['event']):
-        return f"/api/team?event={query['event']}", 300
     if path == '/api/chart' and set(query) == {'identity', 'range'} and IDENTITY.fullmatch(query['identity']) and query['range'] in RANGES:
         return f"/api/chart?identity={quote(query['identity'], safe='')}&range={query['range']}", 300
     if path == '/api/company-news' and set(query) == {'identity'} and IDENTITY.fullmatch(query['identity']):
@@ -144,11 +145,18 @@ def _upstream(path, query):
     raise Unavailable('NOT_PUBLIC')
 
 
-def _cached(key, seconds, load, *, wait_seconds=60):
+def _cached(key, seconds, load, *, wait_seconds=60, slots=None):
+    slots = slots or _local_slots
     with _lock:
-        hit = _cache.get(key)
-        if hit and hit[0] > time.monotonic():
+        now, hit = time.monotonic(), _cache.get(key)
+        if hit and hit[0] > now:
             return hit[1]
+        stale = hit[1] if hit and hit[0] + STALE_SECONDS > now else None
+        failed = _failed.get(key)
+        if failed and failed[0] > now:
+            if stale is not None:
+                return stale
+            raise Unavailable(failed[1])
         waiting = _pending.get(key)
         owner = waiting is None
         if owner:
@@ -159,19 +167,29 @@ def _cached(key, seconds, load, *, wait_seconds=60):
         except FutureTimeout:
             raise Unavailable('BRIDGE_BUSY') from None
     try:
-        if not _upstream_slots.acquire(timeout=2):
+        if not slots.acquire(timeout=2):
             raise Unavailable('BRIDGE_BUSY')
         try:
             body = load()
         finally:
-            _upstream_slots.release()
+            slots.release()
         with _lock:
-            if len(_cache) > 400:
-                _cache.clear()
+            if len(_cache) > 400:  # keep the few large shared answers; drop the per-stock ones
+                for old in [name for name in _cache if name not in PLAIN]:
+                    del _cache[old]
             _cache[key] = (time.monotonic() + seconds, body)
+            _failed.pop(key, None)
         waiting.set_result(body)
         return body
     except Exception as error:
+        if isinstance(error, Unavailable) and str(error) != 'BRIDGE_BUSY':
+            with _lock:
+                if len(_failed) > 400:
+                    _failed.clear()
+                _failed[key] = (time.monotonic() + RETRY_SECONDS, str(error))
+        if stale is not None:
+            waiting.set_result(stale)
+            return stale
         waiting.set_exception(error)
         raise
     finally:
@@ -179,9 +197,22 @@ def _cached(key, seconds, load, *, wait_seconds=60):
             _pending.pop(key, None)
 
 
+def _public_view(path, body):
+    """Leave out stored tables the screens do not read, and rank Korean market values by the latest published closes."""
+    if path == '/api/desk':
+        return {key: value for key, value in body.items() if key not in ('companies', 'charts')}
+    if path == '/api/research' and isinstance(body.get('universes'), list):
+        try:
+            return {**body, 'universes': zero_rankings.fresh_universes(body['universes'])}
+        except Exception:  # the published closes are not readable now; the stored list keeps its own date
+            return body
+    return body
+
+
 def get_public(path, query):
     upstream, seconds = _upstream(path, query)
-    body = _cached(upstream, seconds, lambda: json.dumps(fetch(upstream), ensure_ascii=False, separators=(',', ':')).encode('utf-8'), wait_seconds=10 if path.startswith('/api/ownership') else 60)
+    body = _cached(upstream, seconds, lambda: json.dumps(_public_view(path, fetch(upstream)), ensure_ascii=False, separators=(',', ':')).encode('utf-8'),
+                   wait_seconds=10 if path.startswith('/api/ownership') else 60, slots=_upstream_slots)
     if path == '/api/desk':
         return json.dumps(zero_research.overlay(json.loads(body), copy=False), ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     return body
@@ -213,6 +244,16 @@ def get_rankings():
             raise Unavailable('RANK_UNAVAILABLE') from None
         return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
     return _cached('market-rank', STOCK_SECONDS, load)
+
+
+def get_listings():
+    def load():
+        try:
+            value = zero_rankings.listings()
+        except Exception:  # the provider's text never reaches the client or the cache
+            raise Unavailable('LISTINGS_UNAVAILABLE') from None
+        return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    return _cached('listings', NEWS_SECONDS, load)
 
 
 def get_stock_info(code):
@@ -362,33 +403,6 @@ async def _signal_response(function):
 
 async def api(request):
     path = '/api/' + request.path_params['path']
-    if path == '/api/research/consult-asset' and request.method == 'POST':
-        try:
-            if request.headers.get('Content-Type', '').split(';', 1)[0].strip().lower() != 'application/json':
-                raise ValueError
-            raw = bytearray()
-            async for chunk in request.stream():
-                if len(raw) + len(chunk) > 8192:
-                    raise ValueError
-                raw.extend(chunk)
-            body = json.loads(raw)
-            if not isinstance(body, dict) or not set(body).issubset({'investor_id', 'asset', 'question'}):
-                raise ValueError
-            inv_id = body.get('investor_id', 'WARREN_BUFFETT')
-            asset = body.get('asset', 'NVDA')
-            q = body.get('question', '')
-            if (any(not isinstance(value, str) or len(value) > limit
-                    for value, limit in ((inv_id, 64), (asset, 200), (q, 2000))) or not asset.strip()):
-                raise ValueError
-        except (ValueError, TypeError, RecursionError):
-            return JSONResponse({'error': 'CONSULT_ASSET_INVALID'}, status_code=400)
-        try:
-            from zero.market_intelligence import consult_investor_on_specific_asset
-            res = consult_investor_on_specific_asset(inv_id, asset, q)
-            return JSONResponse(res, headers={'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff'})
-        except Exception:
-            return JSONResponse({'error': 'CONSULT_ASSET_FAILED'}, status_code=500)
-
     if request.method != 'GET':
         # Account refresh and office requests run only on the owner's PC.
         return JSONResponse({'error': 'OWNER_PC_ONLY'}, status_code=403)
@@ -411,19 +425,12 @@ async def api(request):
             body = await run_in_threadpool(get_stock_news, query['code'])
         elif path == '/api/market-rank' and not query:
             body = await run_in_threadpool(get_rankings)
+        elif path == '/api/listings' and not query:
+            body = await run_in_threadpool(get_listings)
         elif path == '/api/macro':
             from zero.macro_indicators import get_macro_indicators
             desk = json.loads(await run_in_threadpool(get_public, '/api/desk', {}))
             return JSONResponse({'macro': get_macro_indicators(search=query.get('q'), country=query.get('country', 'ALL'), category=query.get('category', 'ALL'), items=desk.get('macro', []))})
-        elif path == '/api/market/chief-verdict':
-            from zero.market_intelligence import get_chief_director_verdict
-            return JSONResponse(get_chief_director_verdict(query.get('target', 'MARKET_OVERALL')).to_dict())
-        elif path == '/api/market/debate':
-            from zero.market_intelligence import generate_daily_council_debate
-            return JSONResponse(generate_daily_council_debate(query.get('date')).to_dict())
-        elif path == '/api/market/recommendations':
-            from zero.market_intelligence import get_daily_25_recommendations
-            return JSONResponse(get_daily_25_recommendations())
         elif path in ('/api/governance', '/api/premarket', '/api/market-watch') and not query:
             # 분쟁 레이더(DART 공개 RSS)와 장 전 점검표(Yahoo 일봉). 둘 다 키 없이 서버에서 모아 짧게 캐시한다.
             def build_view(*, deadline):
@@ -464,11 +471,15 @@ def _status():
     try:
         if not client_id or not secret:
             raise Unavailable('NOT_CONFIGURED')
-        get_public('/api/office', {})
+        get_public('/api/portfolio', {})
         site = 'OK'
     except Unavailable as error:
         site = str(error)
-    return {**shape, 'site': site, 'bridge_version': '0.6.58', 'translation_diagnostic': zero_discovery.get_diagnostic()}
+    try:
+        closes = zero_rankings.listings()['base_date']
+    except Exception:
+        closes = None
+    return {**shape, 'site': site, 'closes_date': closes, 'research': zero_research.health(), 'bridge_version': '0.6.59', 'translation_diagnostic': zero_discovery.get_diagnostic()}
 
 
 async def status(request):

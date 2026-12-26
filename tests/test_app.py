@@ -120,12 +120,12 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('본인 전용',(source/'index.html').read_text(encoding='utf-8'),'public wording must not change the owner-private source')
 
     def setUp(self):
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
 
     def test_reads_and_quote_refresh_are_forwarded(self):
-        allowed = [('/api/portfolio', {}), ('/api/live-quotes', {}), ('/api/team', {'event': 'ONBOARDING'}),
+        allowed = [('/api/portfolio', {}), ('/api/live-quotes', {}), ('/api/research', {}),
                    ('/api/chart', {'identity': 'US:AAPL', 'range': '1Y'}), ('/api/company-news', {'identity': 'KR:005930'}),
-                   ('/api/desk', {}), ('/api/office', {})]
+                   ('/api/desk', {}), ('/api/tqqq', {})]
         for path, query in allowed:
             self.assertTrue(zero_proxy._upstream(path, query)[0].startswith(path))
 
@@ -150,10 +150,52 @@ class BridgeTests(unittest.TestCase):
     def test_unlisted_or_malformed_reads_are_refused(self):
         refused = [('/api/refresh', {}), ('/api/office/jobs', {}), ('/internal/objects/x', {}), ('/api/portfolio', {'x': '1'}),
                    ('/api/chart', {'identity': '../x', 'range': '1Y'}), ('/api/chart', {'identity': 'US:AAPL', 'range': '10Y'}),
-                   ('/api/team', {'event': 'a&b'})]
+                   ('/api/team', {}), ('/api/team', {'event': 'ONBOARDING'}), ('/api/office', {}), ('/api/funds', {}), ('/api/institutions', {})]
         for path, query in refused:
             with self.assertRaises(zero_proxy.Unavailable):
                 zero_proxy._upstream(path, query)
+
+    def test_routes_no_screen_reads_are_closed(self):
+        with mock.patch.object(zero_proxy, 'fetch', side_effect=AssertionError('NO_UPSTREAM_READ')):
+            for path in ('api/market/chief-verdict', 'api/market/debate', 'api/market/recommendations', 'api/research/consult-asset', 'api/team', 'api/office'):
+                self.assertEqual(call(zero_proxy.api, 'GET', path).status_code, 404, path)
+            self.assertEqual(call(zero_proxy.api, 'POST', 'api/research/consult-asset').status_code, 403)
+
+    def test_a_failed_refresh_serves_the_last_answer_and_waits_before_the_next_try(self):
+        with mock.patch.object(zero_proxy.time, 'monotonic', return_value=1000) as clock, mock.patch.object(zero_proxy, 'fetch', return_value={'v': 1}) as fetch:
+            good = zero_proxy.get_public('/api/portfolio', {})
+            clock.return_value, fetch.side_effect = 1100, zero_proxy.Unavailable('SITE_UNREACHABLE')
+            self.assertEqual([zero_proxy.get_public('/api/portfolio', {}) for _ in range(3)], [good] * 3)
+            self.assertEqual(fetch.call_count, 2, 'the failure is remembered for a moment')
+            clock.return_value = 1100 + zero_proxy.RETRY_SECONDS + 1
+            zero_proxy.get_public('/api/portfolio', {})
+            self.assertEqual(fetch.call_count, 3)
+            clock.return_value = 1060 + zero_proxy.STALE_SECONDS + 1
+            for _ in range(2):
+                with self.assertRaisesRegex(zero_proxy.Unavailable, 'SITE_UNREACHABLE'):
+                    zero_proxy.get_public('/api/portfolio', {})
+            self.assertEqual(fetch.call_count, 4)
+
+    def test_a_stalled_site_leaves_the_local_answers_alone(self):
+        with mock.patch.object(zero_proxy, '_upstream_slots') as site, mock.patch.object(zero_headlines, 'collect', return_value={'items': [1], 'failed': []}):
+            site.acquire.return_value = False
+            self.assertEqual(call(zero_proxy.api, 'GET', 'api/headlines').status_code, 200)
+            for _ in range(2):  # a full queue is not a failure of the site, so the next request may try again
+                self.assertEqual(json.loads(call(zero_proxy.api, 'GET', 'api/research').body), {'error': 'BRIDGE_BUSY'})
+            self.assertEqual(site.acquire.call_count, 2)
+
+    def test_a_full_cache_drops_the_per_stock_answers_first(self):
+        zero_proxy._cache.update({f'stock-info:{number:06d}': (0, b'') for number in range(401)}, **{'/api/desk': (9e9, b'kept')})
+        with mock.patch.object(zero_proxy, 'fetch', return_value={}):
+            zero_proxy.get_public('/api/portfolio', {})
+        self.assertEqual(set(zero_proxy._cache), {'/api/desk', '/api/portfolio'})
+
+    def test_stored_tables_the_screens_do_not_read_stay_inside(self):
+        desk = {'macro': [], 'news': [], 'companies': [{'sources': ['https://wts-info-api.tossinvest.com/x']}], 'charts': [1]}
+        self.assertEqual(zero_proxy._public_view('/api/desk', desk), {'macro': [], 'news': []})
+        research = {'companies': [], 'universes': [{'id': 'KOSPI', 'rows': []}]}
+        with mock.patch.object(zero_proxy.zero_rankings, 'fresh_universes', side_effect=OSError):
+            self.assertEqual(zero_proxy._public_view('/api/research', research), research, 'the stored list stands in')
 
     def test_account_refresh_and_office_requests_stay_on_the_owner_pc(self):
         for path in ('api/refresh', 'api/office/jobs', 'api/office/jobs/claim'):
@@ -249,7 +291,7 @@ class HeadlineTests(unittest.TestCase):
     NOW = datetime(2026, 10, 13, 9, 0, tzinfo=timezone.utc)
 
     def setUp(self):
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
 
     def stamp(self, hours):
         return (self.NOW - timedelta(hours=hours)).strftime('%a, %d %b %Y %H:%M:%S GMT')
@@ -290,7 +332,7 @@ class HeadlineTests(unittest.TestCase):
             first, second = call(zero_proxy.api, 'GET', 'api/headlines'), call(zero_proxy.api, 'GET', 'api/headlines')
         self.assertEqual((json.loads(first.body), second.body), (good, first.body))
         collect.assert_called_once()
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
         with mock.patch.object(zero_headlines, 'collect', return_value={'items': [], 'failed': ['미국', '한국']}):
             response = call(zero_proxy.api, 'GET', 'api/headlines')
         self.assertEqual((response.status_code, json.loads(response.body)), (503, {'error': 'HEADLINES_UNAVAILABLE'}))

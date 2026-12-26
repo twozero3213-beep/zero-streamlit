@@ -26,7 +26,7 @@ class OwnershipRoutesTests(unittest.TestCase):
         path = '/api/ownership/companies'
         first = {'companies': [{'stock_code': '005930', 'count': 1}]}
         updated = {'companies': [{'stock_code': '005930', 'count': 2}]}
-        with patch.object(zero_proxy, '_cache', {}), patch.object(zero_proxy, '_pending', {}), \
+        with patch.object(zero_proxy, '_cache', {}), patch.object(zero_proxy, '_failed', {}), patch.object(zero_proxy, '_pending', {}), \
              patch.object(zero_proxy.time, 'monotonic', return_value=0) as clock, \
              patch.object(zero_proxy, 'fetch', side_effect=[first, updated]) as fetch:
             self.assertEqual(json.loads(zero_proxy.get_public(path, {})), first)

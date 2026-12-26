@@ -24,7 +24,7 @@ def call(method, path, query=b''):
 
 def close(code, name, price, cap, **extra):
     return {'symbol': code, 'name': name, 'current_price': price, 'change': -5.0, 'change_percent': -.5, 'base_date': '2026-12-23',
-            'market_cap': cap, 'trading_value': 2_928_991_852_100.0, 'high52': 1500.0, 'low52': 500.0, **extra}
+            'market_cap': cap, 'trading_value': 2_928_991_852_100.0, 'high52': 1500.0, 'low52': 500.0, 'volume': 10, 'split_factor': 1, **extra}
 
 
 REPORTS = {'year': 2025, 'companies': {
@@ -37,7 +37,7 @@ CLOSES = {'005930': close('005930', '삼성전자', 1000.0, 1e9), '000660': clos
 
 class StockInfoTests(unittest.TestCase):
     def tearDown(self):
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
 
     def setUp(self):
         for patch in (mock.patch.object(zero_stockinfo, 'REPORTS', REPORTS), mock.patch.object(zero_stockinfo, 'daily_close', lambda code: (CLOSES.get(code), CLOSES))):
@@ -58,6 +58,10 @@ class StockInfoTests(unittest.TestCase):
         split = close('005930', '삼성전자', 200.0, 1e9)  # five times the reported shares at a fifth of the price
         with mock.patch.dict(CLOSES, {'005930': split}):
             self.assertNotIn('per', zero_stockinfo.collect('005930', NOW)['facts'])
+        for factor in (.5, None):  # a bonus issue whose new shares are not listed yet, and a change that could not be confirmed
+            with mock.patch.dict(CLOSES, {'005930': close('005930', '삼성전자', 1000.0, 1e9, split_factor=factor, volume=0)}):
+                value = zero_stockinfo.collect('005930', NOW)
+            self.assertEqual(({'per', 'pbr', 'dividend_yield'} & set(value['facts']), value['traded']), (set(), False))
         fund = zero_stockinfo.collect('069500', NOW)
         self.assertEqual((fund['facts'], fund['peers'], fund['source']['label']), ({'market_cap': '21조 606억'}, [], '금융위원회 12월 23일 종가'))
 
@@ -66,7 +70,8 @@ class StockInfoTests(unittest.TestCase):
                          'another industry, the stock itself and a company without a close are left out')
 
     def test_amounts_use_korean_units(self):
-        self.assertEqual([zero_stockinfo._won(value) for value in (1_057_007_172_326_400, 2e12, 35e8, 1_234_000)], ['1,057조 72억', '2조', '35억', '123만'])
+        self.assertEqual([zero_stockinfo._won(value) for value in (1_057_007_172_326_400, 2e12, 35e8, 148_179_751, 200_000_000, 1_234_000, 900)],
+                         ['1,057조 72억', '2조', '35억', '1억 4,818만', '2억', '123만', '900'])
 
     def test_unusable_codes_raise_fixed_codes(self):
         for code in ('0059', 'abc123', 5930, '../etc', '999999'):
@@ -85,7 +90,7 @@ class StockInfoTests(unittest.TestCase):
             first, second = call('GET', 'api/stock-info', b'code=005930'), call('GET', 'api/stock-info', b'code=005930')
         self.assertEqual((first.status_code, second.body), (200, first.body))
         collect.assert_called_once_with('005930')
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
         with mock.patch.object(zero_stockinfo, 'collect', side_effect=OSError('SECRET-TOKEN-XYZ-31415')):
             response = call('GET', 'api/stock-info', b'code=005930')
         self.assertEqual((response.status_code, json.loads(response.body)), (503, {'error': 'STOCK_UNAVAILABLE'}))

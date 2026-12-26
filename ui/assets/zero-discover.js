@@ -25,13 +25,13 @@
     const token = ++searchToken;
     const query = input.value.trim();
     if (!query) { closeSearch(); return; }
-    const research = await D.research();
+    const companies = await D.searchable();
     if (token !== searchToken || query !== input.value.trim()) return;
-    const found = C.searchCompanies(research?.companies, query);
+    const found = C.searchCompanies(companies, query);
     results.replaceChildren(...(found.length
       ? found.map((company, index) => el('li', {role: 'presentation'}, el('a', {id: 'search-option-' + index, role: 'option', 'aria-selected': 'false', tabindex: '-1', href: '#stock/' + company.id, onclick: () => { input.value = ''; closeSearch(); }},
-        el('strong', {text: company.name}), el('small', {text: company.symbol + ', ' + (company.market === 'US' ? '미국' : '한국')}))))
-      : [el('li', {class: 'empty', text: '찾는 종목이 목록에 없어요. 이름이나 코드를 다시 확인해 주세요.'})]));
+        el('strong', {text: C.koreanName(company) || company.name}), el('small', {text: [company.symbol, C.koreanName(company) && company.name, company.market === 'US' ? '미국' : '한국'].filter(Boolean).join(', ')}))))
+      : [el('li', {class: 'empty', text: '찾는 종목이 없어요. 국내 상장 종목과 미국 시가총액 상위 종목만 찾을 수 있어요.'})]));
     results.hidden = false;
     input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-busy', 'false');
     if (searchStatus) searchStatus.textContent = '검색 결과 ' + found.length + '개예요.';
@@ -54,9 +54,6 @@
     if (event.key === 'Enter') { event.preventDefault(); const options = [...results.querySelectorAll('a')]; (options[activeSearch] || options[0])?.click(); }
   });
   document.addEventListener('click', (event) => { if (!event.target.closest('.search')) closeSearch(); });
-  document.addEventListener('keydown', (event) => {
-    if (event.key === '/' && !event.target.closest('input, textarea, select, [contenteditable]')) { event.preventDefault(); input.focus(); }
-  });
 
   // ---- 발견 화면 ------------------------------------------------------------------------------
   const state = {kind: 'UP', market: 'KOSPI', universe: 'SP500'};
@@ -84,7 +81,7 @@
 
   async function rankBlock(host) {
     const data = await D.rank();
-    if (!data) { host.replaceChildren(U.empty('순위는 공개 앱에서만 볼 수 있어요.')); return; }
+    if (!data) { host.replaceChildren(U.empty('지금은 순위를 불러오지 못했어요.')); return; }
     const kinds = [...new Set(data.lists.map((entry) => entry.kind))];
     if (!kinds.includes(state.kind)) state.kind = kinds[0];
     const markets = data.lists.filter((entry) => entry.kind === state.kind).map((entry) => entry.market);
@@ -100,8 +97,8 @@
       });
     });
     host.replaceChildren(
-      U.segmented(kinds.map((kind) => [kind, C.RANK_KINDS[kind]]), state.kind, (kind) => { state.kind = kind; rankBlock(host); }, '순위 종류'),
-      markets.length > 1 ? U.segmented(markets.map((market) => [market, C.RANK_MARKETS[market]]), state.market, (market) => { state.market = market; rankBlock(host); }, '시장') : null,
+      U.segmented(kinds.map((kind) => [kind, C.RANK_KINDS[kind]]), state.kind, (kind) => { state.kind = kind; return rankBlock(host); }, '순위 종류'),
+      ...(markets.length > 1 ? [U.segmented(markets.map((market) => [market, C.RANK_MARKETS[market]]), state.market, (market) => { state.market = market; return rankBlock(host); }, '시장')] : []),
       el('ul', {class: 'rows'}, rows),
       U.note(C.closeNote([data]) + ' 막대는 등락률 크기예요.'));
   }
@@ -109,7 +106,7 @@
   async function universeBlock(host) {
     const research = await D.research();
     const universe = research?.universes?.find((item) => item.id === state.universe);
-    const picker = U.segmented(UNIVERSES, state.universe, (id) => { state.universe = id; universeBlock(host); }, '목록');
+    const picker = U.segmented(UNIVERSES, state.universe, (id) => { state.universe = id; return universeBlock(host); }, '목록');
     if (!universe?.rows?.length) { host.replaceChildren(picker, U.empty('목록을 불러오지 못했어요.')); return; }
     const rows = universe.rows.slice(0, 30).map((row) => {
       const cap = C.num(row.market_cap);
@@ -121,7 +118,8 @@
     });
     const collected = (universe.collected_at || '').slice(0, 10);
     const day = universe.market_date ? universe.market_date + ' 종가 기준' : collected && collected + ' 수집';
-    host.replaceChildren(picker, el('ul', {class: 'rows'}, rows), U.note('시가총액이 큰 순서예요' + (day ? '(' + day + ').' : '.') + ' 순위는 사라는 뜻이 아니에요.'));
+    const source = /data\.go\.kr/.test(universe.source_url) ? '금융위원회 주식시세정보(공공누리 제1유형)' : /stockanalysis\.com/.test(universe.source_url) ? 'StockAnalysis' : null;
+    host.replaceChildren(picker, el('ul', {class: 'rows'}, rows), U.note((state.universe === 'ETF' ? '운용 자산이 큰 순서예요' : '시가총액이 큰 순서예요') + (day ? '(' + day + ').' : '.') + ' 순위는 사라는 뜻이 아니에요.' + (source ? ' 자료: ' + source + '.' : '')));
   }
 
   // ---- 공시와 시장 관심 -----------------------------------------------------------------------
@@ -211,6 +209,7 @@
     return typeof value === 'number' && Number.isFinite(value) ? (signed && value > 0 ? '+' : '') + value.toLocaleString('ko-KR', {maximumFractionDigits: 12}) + unit : '미확인';
   }
 
+  const BODY_UNVERIFIED = '공시 본문은 확인하지 않았어요. 수치는 보고서 기준이며 실시간 지분을 뜻하지 않아요.';
   function ownershipRow(row, selectCompany, detailed = false) {
     const code = /^[0-9A-Z]{6}$/.test(row.stock_code || '') ? row.stock_code : null;
     const metrics = detailed && ['ratio', 'ratio_change', 'shares', 'shares_change'].every((key) => row[key] === null || row[key] === undefined)
@@ -221,15 +220,15 @@
       fact('보고서 기준 주식수', ownershipNumber(row.shares, '주')),
       fact('주식수 증감', ownershipNumber(row.shares_change, '주', true)));
     return el('li', {class: 'ownership-item'},
-      el('strong', {text: row.company || code || '회사명 미확인'}),
-      el('p', {text: row.report || '공시명 미확인'}),
+      el('strong', {text: detailed ? row.report || '공시명 미확인' : row.company || code || '회사명 미확인'}),
+      detailed ? null : el('p', {text: row.report || '공시명 미확인'}),
       U.note('접수일: ' + (row.received_date || '미확인') + ', 최초 탐지: ' + ownershipTime(row.detected_at) + '.'),
       U.note(OWNERSHIP_CORRECTIONS[row.correction_status] || '정정 상태 미확인'),
       detailed ? metrics : el('details', {class: 'details'}, el('summary', {text: '보고서 수치 보기'}), metrics),
       row.holder ? U.note('보고자: ' + row.holder) : null,
       row.reason ? U.note('변동 사유: ' + row.reason) : null,
-      row.body_verified === false ? U.note('공시 본문은 확인하지 않았어요. 수치는 보고서 기준이며 실시간 지분을 뜻하지 않아요.') : null,
-      el('div', {class: 'button-row'}, publicLink(row.url, 'DART 원문 보기', ['dart.fss.or.kr']),
+      !detailed && row.body_verified === false ? U.note(BODY_UNVERIFIED) : null,
+      el('div', {class: 'button-row'}, publicLink(row.url, 'DART에서 ' + (row.report || '공시') + ' 원문 보기', ['dart.fss.or.kr']),
         code && selectCompany ? el('button', {class: 'button ghost', type: 'button', text: '회사 장기 이력 보기', onclick: () => selectCompany(code, row.company || code)}) : null));
   }
 
@@ -251,20 +250,26 @@
       revision = data.revision;
       const totalPages = Number.isSafeInteger(data.total_pages) && data.total_pages > 0 ? data.total_pages : 0;
       status.replaceChildren(U.note((data.company || name || code) + ' 장기 공시 이력을 확인했어요.'));
+      const rows = data.items.map((row) => ownershipRow(row, null, true));
       content.replaceChildren(...[
-        el('h3', {text: (data.company || name || code) + ' 장기 공시 이력'}),
-        U.note('요청 기간: ' + (data.requested_from || '미확인') + ' ~ ' + (data.requested_to || '미확인') + '. 저장 공시 ' + ownershipCount(data.total_count) + '건.'),
-        U.note('저장된 공시 이력이며 요청 기간 전체의 수집 완료를 뜻하지 않아요. 수집 범위를 함께 확인해 주세요.'),
+        el('h3', {tabindex: '-1', text: (data.company || name || code) + ' 장기 공시 이력'}),
+        U.note('저장 공시 ' + ownershipCount(data.total_count) + '건.' + (data.items.some((row) => row.body_verified === false) ? ' ' + BODY_UNVERIFIED : '')),
         data.stale === true ? el('p', {class: 'note', role: 'status', text: '저장 자료가 오래됐거나 갱신 범위를 확인하지 못했어요. 마지막 수집 성공 시각을 확인해 주세요.'}) : null,
-        data.items.length ? el('ul', {class: 'rows'}, list(data.items).map((row) => ownershipRow(row, null, true))) : U.empty('이 회사의 저장된 공시 이력이 없어요. 미수집 구간이 있을 수 있어요.'),
+        rows.length ? el('ul', {class: 'rows'}, rows.slice(0, 3)) : U.empty('이 회사의 저장된 공시 이력이 없어요. 미수집 구간이 있을 수 있어요.'),
+        rows.length > 3 ? el('details', {class: 'details', open: page > 1}, el('summary', {text: '이 페이지의 나머지 공시 ' + (rows.length - 3) + '건'}), el('ul', {class: 'rows'}, rows.slice(3))) : null,
         totalPages ? el('div', {class: 'button-row ownership-pages'},
-          el('button', {class: 'button ghost', type: 'button', text: '이전 페이지', disabled: page <= 1, onclick: () => load(page - 1)}),
+          el('button', {class: 'button ghost', type: 'button', text: '이전 페이지', disabled: page <= 1, onclick: () => turn(page - 1)}),
           el('span', {text: page + ' / ' + totalPages + ' 페이지'}),
-          el('button', {class: 'button ghost', type: 'button', text: '다음 페이지', disabled: page >= totalPages, onclick: () => load(page + 1)})) : null,
-        el('button', {class: 'button ghost', type: 'button', text: '최신 판본으로 다시 조회', onclick: () => { revision = null; load(1); }})
+          el('button', {class: 'button ghost', type: 'button', text: '다음 페이지', disabled: page >= totalPages, onclick: () => turn(page + 1)})) : null,
+        el('details', {class: 'details'}, el('summary', {text: '수집 범위 보기'}),
+          U.note('요청 기간: ' + (data.requested_from || '미확인') + ' ~ ' + (data.requested_to || '미확인') + '.'),
+          U.note('저장된 공시 이력이며 요청 기간 전체의 수집 완료를 뜻하지 않아요.'),
+          el('button', {class: 'button ghost', type: 'button', text: '최신 판본으로 다시 조회', onclick: () => { revision = null; load(1); }}))
       ].filter(Boolean));
       return true;
     }
+    // 쪽을 넘기면 누른 단추가 사라지므로 새 목록의 제목으로 초점을 옮긴다.
+    async function turn(page) { if (await load(page)) content.querySelector('h3')?.focus(); }
     return {load};
   }
 
@@ -360,20 +365,22 @@
       status.replaceChildren(...[
         ...deliveryNotes(data),
         data.stale === true ? el('p', {class: 'note', role: 'status', text: '저장 자료가 오래됐거나 갱신 범위를 확인하지 못했어요. 마지막 수집 성공 시각을 확인해 주세요.'}) : null,
+        data.cloud_status?.error_code ? el('p', {class: 'note', role: 'status', text: '서버 갱신에 문제가 있어요. 저장된 자료는 유지하며 마지막 성공 시각을 표시해요.'}) : null,
+        data.source_error_code ? el('p', {class: 'note', role: 'status', text: data.source_error_code === 'OWNERSHIP_REGISTRY_INCOMPLETE' ? '상장회사와 공시코드가 아직 모두 연결되지 않았어요. 미연결 회사는 현재 감시 범위에서 빠져 있어요.' : '자료원 조회에 문제가 있어요. 마지막 성공 자료와 미완료 구간을 확인해 주세요.'}) : null,
+        U.note('상장회사 ' + ownershipCount(data.listed_companies) + '곳의 지분 공시 ' + ownershipCount(data.disclosures) + '건을 저장했어요.'),
+        U.note('마지막 수집 성공: ' + ownershipTime(data.last_success_at) + '.'),
+        el('details', {class: 'details'}, el('summary', {text: '수집 상태 자세히 보기'}), ...[
         U.note('공식 상장회사 ' + ownershipCount(data.registry_total) + '곳, 감시 연결 ' + ownershipCount(data.listed_companies) + '곳, 미연결 ' + ownershipCount(data.registry_missing) + '곳.'),
         U.note('서버 명부 기준: ' + ownershipTime(data.registry_as_of) + '.'),
-        U.note('저장 공시 ' + ownershipCount(data.disclosures) + '건.'),
-        data.execution_origin === 'CLOUDFLARE_CRON' ? U.note('PC와 독립된 서버 자동 갱신. 마지막 실행: ' + ownershipTime(data.cloud_status?.last_run_at) + '. 수집 완료 시각은 아래에서 확인해 주세요.') : null,
-        data.cloud_status?.error_code ? el('p', {class: 'note', role: 'status', text: '서버 갱신에 문제가 있어요. 저장된 자료는 유지하며 마지막 성공 시각을 표시해요.'}) : null,
+        data.execution_origin === 'CLOUDFLARE_CRON' ? U.note('PC와 독립된 서버 자동 갱신. 마지막 실행: ' + ownershipTime(data.cloud_status?.last_run_at) + '.') : null,
         U.note('목표 기간: ' + (data.requested_from || '미확인') + ' ~ ' + (data.requested_to || '미확인') + '.'),
         U.note('수집 완료 구간: ' + ownershipCount(data.history_windows_completed) + ' / ' + ownershipCount(data.history_windows_total) + ', 미완료 구간: ' + ownershipCount(data.incomplete_windows) + '.'),
         data.new_issuer_backfill_pending > 0 ? U.note('새로 연결된 회사 ' + ownershipCount(data.new_issuer_backfill_pending) + '곳의 과거 이력을 추가 수집하고 있어요.') : null,
         U.note('최신 수집 완료 범위: ' + (data.latest_complete_from || '미확인') + ' ~ ' + (data.latest_complete_to || '미확인') + '.'),
-        U.note('마지막 수집 시도: ' + ownershipTime(data.last_attempt_at) + '. 마지막 수집 성공: ' + ownershipTime(data.last_success_at) + '.'),
+        U.note('마지막 수집 시도: ' + ownershipTime(data.last_attempt_at) + '.'),
         U.note(OWNERSHIP_PROGRESS[data.progress_state] || '수집 완료 여부를 확인할 수 없어요. 미완료 구간을 확인해 주세요.'),
-        data.source_error_code ? el('p', {class: 'note', role: 'status', text: data.source_error_code === 'OWNERSHIP_REGISTRY_INCOMPLETE' ? '상장회사와 공시코드가 아직 모두 연결되지 않았어요. 미연결 회사는 현재 감시 범위에서 빠져 있어요.' : '자료원 조회에 문제가 있어요. 마지막 성공 자료와 미완료 구간을 확인해 주세요.'}) : null,
         ...(Array.isArray(data.limitations) ? data.limitations.filter((item) => typeof item === 'string').map((item) => U.note(item)) : []),
-        U.note('화면을 열어 둔 동안 5분마다 상태를 다시 확인해요. 화면 조회와 수집 작업의 성공 시각은 별개예요.')
+        U.note('화면을 열어 둔 동안 5분마다 상태를 다시 확인해요. 화면 조회와 수집 작업의 성공 시각은 별개예요.')].filter(Boolean))
       ].filter(Boolean));
       if (data.state === 'UNAVAILABLE' && !data.last_success_at) { await ownershipRssFallback(latest); return; }
       latestRows = list(data.latest).slice(0, 50);
@@ -452,8 +459,8 @@
       el('h1', {class: 'page-title', text: '발견'}),
       ...[recentBlock()].filter(Boolean),
       el('div', {class: 'columns'},
-        el('div', {class: 'column'}, U.section('전 상장회사 지분 감시', radarHost), U.section('시장 관심과 주요 소식', marketHost)),
-        el('div', {class: 'column'}, U.section('국내 종목 순위', rankHost), U.section('시가총액 순', universeHost))));
+        el('div', {class: 'column'}, U.section('국내 종목 순위', rankHost), U.section('시가총액 순', universeHost)),
+        el('div', {class: 'column'}, U.section('시장 관심과 주요 소식', marketHost), U.section('전 상장회사 지분 감시', radarHost))));
     discoverView = {ownership: ownershipMonitor(radarHost), market: marketHost};
     refreshDiscover(); rankBlock(rankHost); universeBlock(universeHost);
   }
@@ -474,7 +481,8 @@
     if (data?.status !== 'AVAILABLE' || bars.length < 2 || !window.LightweightCharts) { host.replaceChildren(U.empty('이 기간의 차트 자료가 없어요.')); return; }
     const first = C.num(bars[0].close), last = C.num(bars[bars.length - 1].close), dir = C.direction(last - first);
     const tone = cssColor(dir === 'down' ? '--down' : '--up');
-    const box = el('div', {class: 'chart-box'});
+    const closes = bars.map((bar) => C.num(bar.close)), priced = (value) => C.priceText(value, id.startsWith('KR:') ? 'KRW' : 'USD');
+    const box = el('div', {class: 'chart-box', role: 'img', 'aria-label': RANGES.find(([key]) => key === range)[1] + ' 종가 차트. 시작 ' + priced(first) + ', 끝 ' + priced(last) + ', 최고 ' + priced(Math.max(...closes)) + ', 최저 ' + priced(Math.min(...closes)) + '.'});
     host.replaceChildren(
       el('p', {class: 'chart-summary'}, RANGES.find(([key]) => key === range)[1] + ' 동안 ', U.change((last / first - 1) * 100), el('small', {text: ' 배당 제외 가격 기준'})),
       box,
@@ -501,7 +509,7 @@
     if (token !== stockToken || !host.isConnected) return;
     const risk = data?.identity === id ? C.chartDrawdown(data) : {state: 'UNAVAILABLE'};
     if (risk.state !== 'AVAILABLE') {
-      host.replaceChildren(U.section('1년 최대 낙폭', U.note('1년 일봉의 기준·기간·누락을 확인하지 못해 표시를 보류해요.')));
+      host.replaceChildren(U.section('1년 최대 낙폭', U.note(risk.reason === 'HISTORY_HALTED' ? '같은 종가가 20거래일 넘게 이어진 기간이 있어요. 거래정지였을 수 있어 낙폭을 계산하지 않아요.' : '1년 일봉의 기준·기간·누락을 확인하지 못해 표시를 보류해요.')));
       return;
     }
     const day = (at) => el('span', {class: 'nowrap', text: new Date(at).toISOString().slice(0, 10)});
@@ -559,7 +567,7 @@
       if (kept.length) parts.push(el('h3', {class: 'sub-title', text: label}), ...kept.map((line) => el('p', {text: sentence(line)})));
     });
     if (!parts.length) return null;
-    return U.section(etf ? '어떤 상품인가요' : '어떤 회사인가요', ...parts, U.note((company.industry ? company.industry + (etf ? '. ' : ' 업종. ') : '') + '공개 자료를 정리한 설명이고 독립 검증 전이에요.'));
+    return U.section(etf ? '어떤 상품인가요' : '어떤 회사인가요', ...parts, U.note((company.industry ? company.industry + (etf ? '. ' : ' 업종. ') : '') + (etf ? '공개 자료를 정리한 설명이고 독립 검증 전이에요.' : '돈을 버는 방식부터 조심할 점까지는 같은 업종 회사에 공통으로 쓰는 설명이에요. 이 회사만의 내용은 공시에서 확인해 주세요.')));
   }
 
   async function showStock(id) {
@@ -583,6 +591,7 @@
     const knownName = [quote?.name, info?.name, company?.name].find((value) => typeof value === 'string' && value.trim() && value.length <= 120 && !/[\x00-\x1f\x7f]/.test(value));
     if (knownName) U.store.set(RECENT_KEY, [{id, name: knownName.trim()}, ...recentStocks().filter((item) => item.id !== id)].slice(0, 8));
     document.title = name + ' | ZERO';
+    U.say(name + ' 화면을 열었어요.');
     const snapshot = C.stockSnapshot(quote, card, info);
     const price = snapshot?.price ?? NaN;
     const currency = kr ? 'KRW' : 'USD';
@@ -598,7 +607,11 @@
     const drawdownHost = el('div', {}, U.section('1년 최대 낙폭', U.loading('일봉을 확인하는 중이에요')));
     let range = '3M';
     const chartBlock = el('section', {class: 'block'},
-      U.segmented(RANGES, range, (next) => { range = next; drawChart(chartHost, id, range); }, '차트 기간'), chartHost);
+      U.segmented(RANGES, range, async (next) => {
+        range = next;
+        await drawChart(chartHost, id, range);
+        U.say(chartHost.querySelector('.chart-summary')?.textContent || '이 기간의 차트 자료가 없어요.');
+      }, '차트 기간'), chartHost);
     redrawChart = () => drawChart(chartHost, id, range);
 
     const facts = info?.facts;
@@ -637,10 +650,11 @@
     stockRoot.replaceChildren(
       el('a', {class: 'back', href: '#discover'}, U.icon('back', 18), '발견'),
       head, priceLine,
+      ...(info?.traded === false ? [U.note('이날은 거래가 없었어요. 거래정지 종목인지 공시에서 확인해 주세요.')] : []),
       U.note(snapshot?.closeDate ? C.closeNote([snapshot]) : stamp ? stamp + ' 기준, 공개 시세라 조금 늦을 수 있어요.' : '시세 기준 시각을 확인하지 못했어요.'),
       el('div', {class: 'columns'},
-        el('div', {class: 'column'}, disputeBlock, chartBlock, factBlock || usFacts, drawdownHost, investorLink),
-        el('div', {class: 'column'}, companyBlock(company), newsHost, researchLinks, peerBlock)));
+        el('div', {class: 'column'}, chartBlock, factBlock || usFacts, drawdownHost, investorLink),
+        el('div', {class: 'column'}, companyBlock(company), newsHost, researchLinks, peerBlock, disputeBlock)));
     drawChart(chartHost, id, range);
     drawStockDrawdown(drawdownHost, id, token);
     // 배당 보조 자료를 얻는 10년 비교 계산이 시세와 차트 표시를 막지 않게 한다.
@@ -685,5 +699,5 @@
   document.addEventListener('zero-theme-changed', () => { if (!stockRoot.hidden && chartHandle) redrawChart?.(); });
 
   U.route('discover', {title: () => '발견', show: showDiscover});
-  U.route('stock', {tab: 'discover', title: (arg) => arg.split(':')[1] || '종목', show: showStock});
+  U.route('stock', {tab: 'discover', title: () => '종목', show: showStock});
 })();

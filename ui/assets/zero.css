@@ -536,3 +536,17 @@ small { font-size: 0.8125rem; }
   .bar-value { grid-column: 1; grid-row: 2; justify-items: start; text-align: left; }
   .bar-track { grid-row: 3; }
 }
+
+/* ---- 접근성: 글자 200%, 대비, 링크와 펼치기 표시 ---- */
+::placeholder { color: var(--sub); opacity: 1; }
+.search-results a[aria-selected='true'] { outline: 2px solid var(--action); outline-offset: -2px; }
+.chat-form input, .ownership-search input { border: 1px solid var(--control-line); }
+#ownership-filing-filter { min-height: 48px; padding: 0 12px; border: 1px solid var(--control-line); border-radius: 8px; background: var(--field); }
+.public-link { text-decoration: underline; text-underline-offset: 3px; }
+.details summary::after { content: ''; flex: none; width: 8px; height: 8px; margin-left: 10px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.details[open] > summary::after { transform: rotate(-135deg); }
+.row:has(> .row-value) { flex-wrap: wrap; }
+.row > .row-main.stacked { flex: 1 1 12rem; width: auto; }
+.row > .row-value { margin-left: auto; flex: 0 1 auto; }
+@media (min-width: 761px) { .bar-row { grid-template-columns: 9.5rem minmax(0, 1fr) auto; } }
+@media (max-height: 480px) { .top { position: static; } }

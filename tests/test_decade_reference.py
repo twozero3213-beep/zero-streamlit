@@ -130,7 +130,7 @@ class DecadeReferenceTests(unittest.TestCase):
 
         status, body = decade.build(fetch, now)
         self.assertEqual(status, 200)
-        self.assertEqual([item['label'] for item in body['items']], ['S&P 500', 'TQQQ'])
+        self.assertEqual([item['label'] for item in body['items']], ['S&P 500', 'TQQQ(나스닥 3배)'])
         self.assertEqual(body['failed'], ['SOXL', 'SCHD'])
         self.assertEqual(body['items'][0]['value_krw'], 219_000_000)
         self.assertIs(body['orders_authorized'], False)

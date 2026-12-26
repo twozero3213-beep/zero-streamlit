@@ -38,7 +38,7 @@ def call(query):
 
 class ChartTests(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(zero_proxy._cache.clear)
+        self.addCleanup(zero_proxy._cache.clear); self.addCleanup(zero_proxy._failed.clear)
         self.addCleanup(zero_charts._month.cache_clear)
         patch = mock.patch.object(zero_charts.rq, 'daily_close', lambda code: ({'name': '이름', 'base_date': '2026-12-23'} if code != '999999' else None, {}))
         patch.start()
@@ -48,7 +48,7 @@ class ChartTests(unittest.TestCase):
         with mock.patch.object(zero_charts, '_month', side_effect=month) as read:
             value = zero_charts.collect('KR:005930', '1Y', NOW)
         self.assertEqual([(bar['time'], bar['close']) for bar in value['bars']],
-                         [(day('20251222'), 200), (day('20251223'), 200), (day('20261120'), 220), (day('20261130'), 200), (day('20261201'), 210)])
+                         [(day('20251223'), 200), (day('20261120'), 220), (day('20261130'), 200), (day('20261201'), 210)])
         self.assertEqual((value['status'], value['interval'], value['basis'], value['checked_at']), ('AVAILABLE', '1d', zero_charts.BASIS, NOW.isoformat()))
         names = sorted(call.args for call in read.call_args_list)
         self.assertEqual((len(names), names[0], names[-1]), (13, ('202512', ''), ('202612', '20261223')))
@@ -87,7 +87,7 @@ class ChartTests(unittest.TestCase):
             for query in (b'identity=KR%3A005930&range=5Y', b'identity=US%3ASPY&range=1Y'):
                 self.assertEqual(json.loads(call(query).body), {'upstream': 1})
         self.assertEqual((collect.call_count, upstream.call_count), (2, 2))
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
         with mock.patch.object(zero_charts, 'collect', side_effect=OSError('SECRET-TOKEN-XYZ-31415')):
             response = call(b'identity=KR%3A069500&range=1Y')
         self.assertEqual((response.status_code, json.loads(response.body)), (503, {'error': 'CHART_UNAVAILABLE'}))

@@ -15,7 +15,7 @@ import urllib.request
 from zero.realtime_stock_quote import _read_json
 
 CAPITAL_KRW = 100_000_000
-SYMBOLS = (('SPY', 'S&P 500'), ('TQQQ', 'TQQQ'), ('SOXL', 'SOXL'), ('SCHD', 'SCHD'))
+SYMBOLS = (('SPY', 'S&P 500'), ('TQQQ', 'TQQQ(나스닥 3배)'), ('SOXL', 'SOXL(반도체 3배)'), ('SCHD', 'SCHD(미국 배당)'))
 FX_SYMBOL = 'KRW=X'
 CACHE_SECONDS = 6 * 3600
 DECADE_DEADLINE_SECONDS = 8

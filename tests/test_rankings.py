@@ -30,7 +30,7 @@ QUOTES = {'005930': close('삼성전자', 'KOSPI', 1.5, 900), '000660': close('�
 
 class RankingTests(unittest.TestCase):
     def setUp(self):
-        self.addCleanup(zero_proxy._cache.clear)
+        self.addCleanup(zero_proxy._cache.clear); self.addCleanup(zero_proxy._failed.clear)
 
     def collect(self, quotes=QUOTES):
         with mock.patch.object(zero_rankings.rq, 'daily_close', return_value=(None, quotes)):
@@ -52,11 +52,30 @@ class RankingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'RANK_EMPTY'):
                 self.collect(quotes)
 
+    def test_search_lists_every_name_of_the_latest_day(self):
+        with mock.patch.object(zero_rankings.rq, 'daily_close', return_value=(None, QUOTES)):
+            value = zero_rankings.listings()
+            self.assertEqual(json.loads(zero_proxy.get_listings())['items'], value['items'])
+        self.assertEqual((value['base_date'], value['items'][0], len(value['items'])), ('2026-12-23', ['0001A0', '덕양에너젠'], len(QUOTES) - 1))
+        with mock.patch.object(zero_rankings.rq, 'daily_close', return_value=(None, {})), self.assertRaisesRegex(ValueError, 'LISTINGS_EMPTY'):
+            zero_rankings.listings()
+
+    def test_market_value_lists_follow_the_latest_closes(self):
+        stored = [{'id': 'KOSPI', 'market_date': '2026-10-08', 'collected_at': 'old', 'source_url': 'https://www.data.go.kr/x', 'rows': [{}, {}]},
+                  {'id': 'SP500', 'market_date': '2026-10-08', 'rows': [{}]}, {'id': 'KOSDAQ', 'market_date': '2026-12-23', 'rows': [{}]}]
+        def valued(code, cap):
+            return {**close('회사' + code, 'KOSPI', 1.0, 5), 'symbol': code, 'identity': 'KR:' + code, 'market_cap': cap}
+        quotes = {row['symbol']: row for row in (valued('000010', 5e9), valued('000020', 9e9), valued('000030', 7e9), valued('000015', 8e9))}
+        with mock.patch.object(zero_rankings.rq, 'daily_close', return_value=(None, quotes)):
+            kospi, us, current = zero_rankings.fresh_universes(stored)
+        self.assertEqual([(row['id'], row['rank']) for row in kospi['rows']], [('KR:000020', 1), ('KR:000030', 2)], 'a preferred share is left out and the length is kept')
+        self.assertEqual((kospi['market_date'], kospi['source_url'], us, current), ('2026-12-23', 'https://www.data.go.kr/x', stored[1], stored[2]))
+
     def test_route_caches_success_and_hides_errors(self):
         with mock.patch.object(zero_rankings, 'collect', return_value=self.collect()) as collect:
             first, second = call('GET'), call('GET')
         self.assertEqual((first.status_code, second.body, collect.call_count), (200, first.body, 1))
-        zero_proxy._cache.clear()
+        zero_proxy._cache.clear(); zero_proxy._failed.clear()
         with mock.patch.object(zero_rankings, 'collect', side_effect=OSError('SECRET-TOKEN-XYZ-31415')):
             response = call('GET')
         self.assertEqual((response.status_code, json.loads(response.body)), (503, {'error': 'RANK_UNAVAILABLE'}))

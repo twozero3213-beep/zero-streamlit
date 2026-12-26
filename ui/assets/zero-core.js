@@ -67,7 +67,7 @@
 
   function localClock(timeZone, ms) {
     const local = new Date(ms + offsetMinutes(timeZone, ms) * 60000);
-    return {day: local.getUTCDay(), minutes: local.getUTCHours() * 60 + local.getUTCMinutes()};
+    return {date: local.toISOString().slice(0, 10), day: local.getUTCDay(), minutes: local.getUTCHours() * 60 + local.getUTCMinutes()};
   }
 
   function hhmm(minutes) {
@@ -75,14 +75,35 @@
     return String(Math.floor(wrapped / 60)).padStart(2, '0') + ':' + String(wrapped % 60).padStart(2, '0');
   }
 
-  // 국내 정규장 09:00~15:30(평일), 미국 정규장 현지 09:30~16:00(평일). 공휴일과 임시 휴장은 반영하지 않는다.
+  // 한국거래소와 뉴욕증권거래소의 평일 휴장일. 해마다 12월에 다음 해를 더한다(없는 해는 주말만 쉰다고 본다).
+  const HOLIDAYS = {
+    KR: ['2026-12-25', '2026-12-31', '2027-01-01', '2027-02-08', '2027-02-09', '2027-03-01', '2027-05-03', '2027-05-05', '2027-05-13', '2027-07-19',
+      '2027-08-16', '2027-09-14', '2027-09-15', '2027-09-16', '2027-10-04', '2027-10-11', '2027-12-27', '2027-12-31'],
+    US: ['2026-12-25', '2027-01-01', '2027-01-18', '2027-02-15', '2027-03-26', '2027-05-31', '2027-06-18', '2027-07-05', '2027-09-06', '2027-11-25', '2027-12-24']
+  };
+  const LATE_OPENS = {'2027-01-04': 600};
+  function tradingDay(market, date) {
+    const day = new Date(date + 'T00:00:00Z').getUTCDay();
+    return day >= 1 && day <= 5 && !HOLIDAYS[market].includes(date);
+  }
+  // 다음 국내 정규장: {date, minutes}. 오늘 장이 아직 열리지 않았으면 오늘이다.
+  function nextKoreanOpen(ms = Date.now()) {
+    const now = localClock('Asia/Seoul', ms);
+    for (let add = 0; add < 15; add++) {
+      const date = new Date(Date.parse(now.date + 'T00:00:00Z') + add * 86400000).toISOString().slice(0, 10), minutes = LATE_OPENS[date] || 540;
+      if (tradingDay('KR', date) && (add > 0 || now.minutes < minutes)) return {date, time: hhmm(minutes)};
+    }
+    return null;
+  }
+
+  // 국내 정규장 09:00~15:30, 미국 정규장 현지 09:30~16:00. 임시 휴장과 조기 폐장은 반영하지 않는다.
   function sessions(ms = Date.now()) {
     const kr = localClock('Asia/Seoul', ms), us = localClock('America/New_York', ms);
     const gap = offsetMinutes('Asia/Seoul', ms) - offsetMinutes('America/New_York', ms);
-    const weekday = (day) => day >= 1 && day <= 5;
+    const krOpen = LATE_OPENS[kr.date] || 540;
     return {
-      kr: {open: weekday(kr.day) && kr.minutes >= 540 && kr.minutes < 930, hours: '09:00~15:30'},
-      us: {open: weekday(us.day) && us.minutes >= 570 && us.minutes < 960, hours: hhmm(570 + gap) + '~' + hhmm(960 + gap)}
+      kr: {open: tradingDay('KR', kr.date) && kr.minutes >= krOpen && kr.minutes < 930, hours: hhmm(krOpen) + '~15:30'},
+      us: {open: tradingDay('US', us.date) && us.minutes >= 570 && us.minutes < 960, hours: hhmm(570 + gap) + '~' + hhmm(960 + gap)}
     };
   }
 
@@ -179,6 +200,9 @@
   // 최신 값이 과거 가운데 50% 범위(p25~p75)의 어디쯤인지. 눈금은 그 범위를 양옆으로 한 칸씩 넓힌다.
   function gauge(latest, statistics) {
     const value = num(latest), p25 = num(statistics?.p25), p75 = num(statistics?.p75);
+    // 표본이 8년보다 짧으면 '지난 10년의 평소 범위'라고 부를 수 없다.
+    const span = Number(String(statistics?.end_period).slice(0, 4)) - Number(String(statistics?.start_period).slice(0, 4));
+    if (span < 8) return null;
     if (!statistics?.available || ![value, p25, p75].every(Number.isFinite) || !(p75 > p25)) return null;
     const room = p75 - p25, low = p25 - room, high = p75 + room;
     const zone = value < p25 ? 'low' : value > p75 ? 'high' : 'mid';
@@ -260,7 +284,7 @@
   function closeDate(quote) { return /^\d{4}-\d{2}-\d{2}$/.test(quote.base_date) ? quote.base_date : null; }
   function closeNote(quotes) {
     const date = [...quotes].map((quote) => quote.closeDate).filter(Boolean).sort().pop();
-    return date ? '국내 시세는 ' + Number(date.slice(5, 7)) + '월 ' + Number(date.slice(8)) + '일 종가예요. 자료: 금융위원회.' : null;
+    return date ? '국내 시세는 ' + Number(date.slice(5, 7)) + '월 ' + Number(date.slice(8)) + '일 종가예요. 자료: 금융위원회 주식시세정보(공공데이터포털, 공공누리 제1유형).' : null;
   }
 
   // 선택한 가격에 다른 원천의 등락·시각·기준일을 붙이지 않는다.
@@ -287,15 +311,33 @@
   }
 
   // ---- 검색 -----------------------------------------------------------------------------------
-  // 이름이나 코드로 찾는다. 앞에서 맞으면 먼저, 그다음 이름 길이가 짧은 순.
+  // 미국 종목의 우리말 이름과 별칭. 위키데이터 한국어 표제(CC0)를 바탕으로 요즘 쓰는 이름으로 고쳤다.
+  const US_KO = {
+    AAPL: '애플', MSFT: '마이크로소프트,마소', NVDA: '엔비디아', AMZN: '아마존', GOOGL: '알파벳,구글', GOOG: '알파벳,구글', META: '메타,페이스북', AVGO: '브로드컴', TSLA: '테슬라',
+    'BRK.B': '버크셔 해서웨이', LLY: '일라이 릴리', WMT: '월마트', JPM: 'JP모건 체이스,제이피모건', V: '비자', ORCL: '오라클', MA: '마스터카드', XOM: '엑슨모빌', NFLX: '넷플릭스',
+    JNJ: '존슨앤드존슨', PLTR: '팔란티어', COST: '코스트코', ABBV: '애브비', HD: '홈디포', BAC: '뱅크오브아메리카', AMD: '에이엠디', PG: '프록터앤드갬블,피앤지', GE: 'GE 에어로스페이스', KO: '코카콜라',
+    CVX: '셰브런', CSCO: '시스코', UNH: '유나이티드헬스', WFC: '웰스파고', MS: '모건스탠리', IBM: '아이비엠', PM: '필립모리스', GS: '골드만삭스', CAT: '캐터필러', CRM: '세일즈포스', MU: '마이크론',
+    ABT: '애보트', AXP: '아메리칸 익스프레스,아멕스', MRK: '머크', MCD: '맥도날드', LIN: '린데', TMUS: '티모바일', RTX: '레이시온', PEP: '펩시코,펩시', DIS: '디즈니', APP: '앱러빈',
+    LRCX: '램리서치', UBER: '우버', TMO: '써모피셔', BX: '블랙스톤', ISRG: '인튜이티브 서지컬', INTC: '인텔', AMAT: '어플라이드 머티어리얼즈', C: '씨티그룹', T: '에이티앤티', BLK: '블랙록',
+    QCOM: '퀄컴', SCHW: '찰스슈왑', GEV: 'GE 버노바', VZ: '버라이즌', BA: '보잉', ACN: '액센츄어', AMGN: '암젠', TXN: '텍사스 인스트루먼트', SPGI: 'S&P 글로벌', ANET: '아리스타 네트웍스',
+    KLAC: '케이엘에이', BKNG: '부킹홀딩스', TJX: 'TJX 컴퍼니스', DHR: '다나허', GILD: '길리어드', ADI: '아날로그 디바이스', PANW: '팔로알토 네트웍스', ETN: '이튼', PFE: '화이자', LOW: '로우스',
+    SYK: '스트라이커', NOW: '서비스나우', UNP: '유니언 퍼시픽', HON: '하니웰', CRWD: '크라우드스트라이크', DE: '디어앤컴퍼니,존디어', WELL: '웰타워', MDT: '메드트로닉', PLD: '프로로지스', CB: '처브',
+    PGR: '프로그레시브', ADP: '에이디피', VRTX: '버텍스', COP: '코노코필립스', MCK: '맥케슨', LMT: '록히드마틴', PH: '파커하니핀', SBUX: '스타벅스', DELL: '델', WDC: '웨스턴디지털',
+    STX: '시게이트', MRVL: '마벨', FTNT: '포티넷', MO: '알트리아', APH: '암페놀', NEE: '넥스트에라 에너지', SNDK: '샌디스크', GLW: '코닝', NEM: '뉴몬트', BMY: '브리스톨마이어스스퀴브',
+    COF: '캐피털원', ADBE: '어도비', INTU: '인튜이트', NKE: '나이키'
+  };
+  const koreanName = (company) => company?.market === 'US' ? US_KO[company.symbol]?.split(',')[0] || null : null;
+  // 이름이나 코드로 찾는다(띄어쓰기 무시). 앞에서 맞으면 먼저, 그다음 이름 길이가 짧은 순.
   function searchCompanies(companies, query, limit = 8) {
-    const needle = String(query || '').trim().toLowerCase();
+    const fold = (text) => String(text || '').toLowerCase().replace(/\s+/g, '');
+    const needle = fold(query);
     if (!needle) return [];
     const scored = [];
     (Array.isArray(companies) ? companies : []).forEach((company) => {
-      const name = String(company?.name || '').toLowerCase(), symbol = String(company?.symbol || '').toLowerCase();
-      if (!company?.id || (!name && !symbol)) return;
-      const rank = symbol === needle ? 0 : name.startsWith(needle) || symbol.startsWith(needle) ? 1 : name.includes(needle) ? 2 : -1;
+      const symbol = fold(company?.symbol), known = company?.market === 'US' ? US_KO[company.symbol] : null;
+      const names = [company?.name, ...(known ? known.split(',') : [])].map(fold).filter(Boolean);
+      if (!company?.id || (!names.length && !symbol)) return;
+      const rank = symbol === needle ? 0 : symbol.startsWith(needle) || names.some((name) => name.startsWith(needle)) ? 1 : names.some((name) => name.includes(needle)) ? 2 : -1;
       if (rank >= 0) scored.push({rank, company});
     });
     scored.sort((a, b) => a.rank - b.rank || String(a.company.name).length - String(b.company.name).length || String(a.company.id).localeCompare(String(b.company.id)));
@@ -372,6 +414,9 @@
     if (!result || rows.some((point, index) => index > 0 && Math.floor(point.time / DAY_MS) === Math.floor(rows[index - 1].time / DAY_MS))) return {state: 'UNAVAILABLE', reason: 'HISTORY_INVALID'};
     if (rows.length < 200 || result.endAt - result.startAt < 350 * DAY_MS || result.startAt - start > 7 * DAY_MS || today - result.endAt > 7 * DAY_MS) return {state: 'UNAVAILABLE', reason: 'HISTORY_TOO_SHORT'};
     if (rows.some((point, index) => index > 0 && Math.floor(point.time / DAY_MS) - Math.floor(rows[index - 1].time / DAY_MS) > 7)) return {state: 'UNAVAILABLE', reason: 'HISTORY_GAP'};
+    // 거래정지 동안에는 같은 종가만 이어져서 그 사이의 낙폭을 알 수 없다.
+    let same = 1;
+    if (rows.some((point, index) => (same = index > 0 && point.value === rows[index - 1].value ? same + 1 : 1) > 20)) return {state: 'UNAVAILABLE', reason: 'HISTORY_HALTED'};
     return {state: 'AVAILABLE', ...result, currency: data.currency, sourceUrl: data.source_url, checkedAt: data.checked_at, splitAdjusted: market === 'US' || official, sourceName: official ? '금융위원회' : 'Yahoo Finance'};
   }
 
@@ -388,8 +433,8 @@
   }
 
   const api = {
-    num, cut2, direction, signed, diffText, percentText, wonText, priceText, sessions, reprice, savedPortfolio, sparkPoints, historyValues,
-    maximumDrawdown, chartDrawdown, trendOf, gauge, upcoming, daysUntil, ddayText, ageText, validRank, quoteMap, liveQuoteMap, closeNote, stockSnapshot, searchCompanies, savingsPlan, averageDown, sinceReturn,
+    num, cut2, direction, signed, diffText, percentText, wonText, priceText, sessions, nextKoreanOpen, reprice, savedPortfolio, sparkPoints, historyValues,
+    maximumDrawdown, chartDrawdown, trendOf, gauge, upcoming, daysUntil, ddayText, ageText, validRank, quoteMap, liveQuoteMap, closeNote, stockSnapshot, searchCompanies, koreanName, savingsPlan, averageDown, sinceReturn,
     RANK_KINDS, RANK_MARKETS, YAHOO_DAILY_CLOSE_BASIS, FSC_DAILY_CLOSE_BASIS
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

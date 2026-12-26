@@ -18,10 +18,11 @@ PEERS = 5
 
 
 def _won(value):
-    """Korean unit text: 1057007172326400 -> '1,057조 72억'."""
+    """Korean unit text: 1057007172326400 -> '1,057조 72억', 148179751 -> '1억 4,818만'."""
+    if value < 1e9:  # a small company's daily turnover: rounding to 1억 would be far off
+        ones, tens = divmod(round(value / 1e4), 10000)
+        return ' '.join(part for part in (ones and f'{ones}억', tens and f'{tens:,}만') if part) or f'{round(value):,}'
     hundred_millions = round(value / 1e8)
-    if not hundred_millions:
-        return f'{round(value / 1e4):,}만'
     trillions, rest = divmod(hundred_millions, 10000)
     return ' '.join(part for part in (trillions and f'{trillions:,}조', rest and f'{rest:,}억') if part)
 
@@ -29,8 +30,9 @@ def _won(value):
 def _valuation(quote, report):
     _, _, eps, bps, dps, issued = report
     price = quote['current_price']
-    # Per-share figures of the last annual report no longer fit after a split or a large share issue.
-    if not issued or not quote['market_cap'] or not .8 <= quote['market_cap'] / price / issued <= 1.25:
+    # Per-share figures of the last annual report no longer fit after a split or a large share issue. A bonus issue lowers the
+    # price weeks before its new shares are listed, so the price's own split factor counts too.
+    if not issued or not quote['market_cap'] or not all(.8 <= change <= 1.25 for change in (quote['market_cap'] / price / issued, quote['split_factor'] or 0)):
         return {}
     facts = {'per': price / eps if eps and eps > 0 else None, 'pbr': price / bps if bps and bps > 0 else None,
              'dividend_yield': dps / price * 100 if dps else None}
@@ -61,6 +63,7 @@ def collect(code, now=None):
     label = f'금융위원회 {int(month)}월 {int(day)}일 종가' + (f'와 DART {REPORTS["year"]}년 사업보고서' if valuation else '')
     return {'schema_version': 2, 'scope': 'PUBLIC_STOCK_INFO', 'orders_authorized': False, 'code': code, 'name': quote['name'],
             'price': quote['current_price'], 'price_date': quote['base_date'], 'change': quote['change'], 'change_rate': quote['change_percent'],
+            'traded': bool(quote['volume']),
             'facts': {key: value for key, value in facts.items() if value}, 'peers': _peers(code, closes) if report else [],
             'retrieved_at': (now or datetime.now(timezone.utc)).astimezone(timezone.utc).isoformat(),
             'source': {'label': label, 'url': 'https://www.data.go.kr/data/15094808/openapi.do'}}

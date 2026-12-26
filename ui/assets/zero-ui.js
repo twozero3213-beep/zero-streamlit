@@ -19,6 +19,7 @@
       if (child === null || child === undefined || child === false) return;
       node.append(child.nodeType ? child : document.createTextNode(String(child)));
     });
+    if (tag === 'a' && attrs?.target === '_blank') node.append(el('span', {class: 'sr-only', text: ' (새 창)'}));
     return node;
   }
 
@@ -66,7 +67,7 @@
   function sparkline(values, dir = 'flat', width = 96, height = 28) {
     const points = C.sparkPoints(values, width, height);
     if (!points) return null;
-    const node = svg('svg', {viewBox: `0 0 ${width} ${height}`, class: 'spark tone-' + dir, role: 'img', 'aria-label': '최근 흐름'});
+    const node = svg('svg', {viewBox: `0 0 ${width} ${height}`, class: 'spark tone-' + dir, role: 'img', 'aria-label': '최근 흐름, ' + ({up: '오름', down: '내림'}[dir] || '비슷함')});
     node.append(svg('polyline', {points: points.map(([x, y]) => x.toFixed(1) + ',' + y.toFixed(1)).join(' '), fill: 'none', 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
     return node;
   }
@@ -231,13 +232,15 @@
     document.title = (handler.title ? handler.title(route.arg) + ' | ' : '') + 'ZERO';
     handler.show(route.arg);
     if (moving) document.getElementById('main')?.focus({preventScroll: true});
-    const status = document.getElementById('route-status');
-    if (changed && status) status.textContent = document.title.replace(/ \| ZERO$/, '') + ' 화면을 열었어요.';
+    if (changed) say(document.title.replace(/ \| ZERO$/, '') + ' 화면을 열었어요.');
   }
 
   function route(name, handler) { routes.set(name, handler); }
   function go(hash) { if (location.hash === '#' + hash) render(); else location.hash = hash; }
   function start() { window.addEventListener('hashchange', render); render(); }
+
+  // 화면 낭독기에 바뀐 내용을 알린다.
+  function say(text) { const status = document.getElementById('route-status'); if (status) status.textContent = text; }
 
   // ---- 작은 조각 ------------------------------------------------------------------------------
   function section(title, ...children) {
@@ -248,7 +251,10 @@
   }
 
   function empty(text) { return el('p', {class: 'empty', text}); }
-  function note(text) { return el('p', {class: 'note', text}); }
+  // 설명은 마침표마다 새 줄에서 시작한다(공용 가독성 기준).
+  function note(text) {
+    return el('p', {class: 'note'}, String(text).replace(/([요다]\.) /g, '$1 \n').split('\n').flatMap((line, index) => (index ? [el('br'), line] : [line])));
+  }
   function loading(text = '불러오는 중이에요') { return el('p', {class: 'empty loading', role: 'status', text}); }
 
   // 종목 한 줄: 이름, 보조 글, 오른쪽 값과 등락.
@@ -265,9 +271,11 @@
     const group = el('div', {class: 'segmented', role: 'group', 'aria-label': label});
     options.forEach(([value, text]) => {
       const button = el('button', {type: 'button', text, 'aria-pressed': String(value === selected)});
-      button.addEventListener('click', () => {
+      button.addEventListener('click', async () => {
         group.querySelectorAll('button').forEach((other) => other.setAttribute('aria-pressed', String(other === button)));
-        onChange(value);
+        await onChange(value);
+        // 화면을 다시 그리며 이 묶음이 새것으로 바뀌면 초점을 새 묶음의 고른 단추로 옮긴다.
+        if (!group.isConnected) document.querySelector('main > .view:not([hidden]) .segmented[aria-label="' + label + '"] [aria-pressed="true"]')?.focus({preventScroll: true});
       });
       group.append(button);
     });
@@ -297,7 +305,7 @@
 
   window.ZeroUI = {
     el, svg, icon, sparkline, change, api, forget, quotes, store, watch, heartButton, amounts, theme,
-    route, go, start, section, empty, note, loading, stockRow, segmented, sheet, timeText, plain,
+    route, go, start, say, section, empty, note, loading, stockRow, segmented, sheet, timeText, plain,
     hosted: document.documentElement.dataset.zeroHosted === 'true'
   };
 })();
