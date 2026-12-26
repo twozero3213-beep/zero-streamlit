@@ -47,7 +47,8 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 def _fetch_json(url, timeout):
     # Disable ambient proxy settings: this endpoint never needs private credentials.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
-    request = urllib.request.Request(url, headers={'Accept': 'application/json'})
+    # Yahoo answers 429 to urllib's default name, so this names itself the way zero/premarket.py does.
+    request = urllib.request.Request(url, headers={'User-Agent': 'ZERO-AnalysisFeed/1.0', 'Accept': 'application/json'})
     with opener.open(request, timeout=timeout) as response:
         if response.status != 200 or response.headers.get_content_type() != 'application/json':
             raise ValueError('PUBLIC_SOURCE_INVALID')

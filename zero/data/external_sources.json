@@ -110,7 +110,7 @@
     ],
     "kind.krx.co.kr": [
       "FREE_NO_KEY",
-      "KRX official listed-company export; normalized company name, market and stock code only"
+      "KRX official listed-company export: name, market, stock code, industry and main products"
     ],
     "opendart.fss.or.kr": [
       "FREE_TIER_KEY",
@@ -137,16 +137,8 @@
       "public ETF holdings pages"
     ],
     "stock.naver.com": [
-      "FREE_NO_KEY",
-      "public Korean stock pages"
-    ],
-    "m.stock.naver.com": [
-      "FREE_NO_KEY",
-      "public index levels and FX rates for the market pulse (read-only, undocumented pages)"
-    ],
-    "navercomp.wisereport.co.kr": [
-      "FREE_NO_KEY",
-      "public Korean company pages"
+      "REFERENCE_LINK",
+      "links a reader opens for broker research and investor flows"
     ],
     "wts-info-api.tossinvest.com": [
       "FREE_NO_KEY",
@@ -344,9 +336,9 @@
       "FREE_TIER_KEY",
       "Financial Services Commission daily closing prices of Korean stocks, ETFs and ETNs"
     ],
-    "finance.naver.com": [
+    "www.ecb.europa.eu": [
       "FREE_NO_KEY",
-      "public Korean stock indices and FX rates"
+      "European Central Bank daily reference exchange rates"
     ],
     "www.bok.or.kr": [
       "FREE_NO_KEY",

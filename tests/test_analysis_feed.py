@@ -102,6 +102,12 @@ class AnalysisFeedTests(unittest.TestCase):
         time.sleep(.1)
         self.assertEqual(service.get_feed(), result)
 
+    def test_request_names_itself(self):
+        import zero.analysis_feed as module
+        with patch.object(module.urllib.request, 'build_opener') as opener, self.assertRaises(ValueError):
+            module._fetch_json('https://query1.finance.yahoo.com/', 1)
+        self.assertEqual(opener.return_value.open.call_args.args[0].get_header('User-agent'), 'ZERO-AnalysisFeed/1.0')
+
     def test_default_provider_failure_never_injects_fixed_spot_as_futures(self):
         import zero.analysis_feed as module
         from zero.realtime_market_pulse import MarketIndexItem
