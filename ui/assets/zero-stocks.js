@@ -82,7 +82,7 @@
   }
 
   function basis(view) {
-    const priced = U.timeText(view.pricedAt), fxAt = U.timeText(view.fxAt);
+    const priced = U.timeText(view.pricedAt), fxAt = view.fxNote || U.timeText(view.fxAt);
     const lines = [
       'ZERO가 1억원으로 시작한 참고 포트폴리오예요. 한국투자증권 모의 계좌 기록을 바탕으로 하고 실제 주문은 없어요.',
       view.live ? '가격은 공개 시세로 다시 계산했어요' + (priced ? '(' + priced + ').' : '.') : '시세를 새로 받지 못해 저장된 값을 보여 드려요' + (priced ? '(' + priced + ').' : '.'),

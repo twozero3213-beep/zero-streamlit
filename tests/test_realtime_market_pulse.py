@@ -4,7 +4,8 @@ import unittest
 from unittest.mock import patch
 
 from zero.analysis_feed import SPECS, _empty
-from zero.realtime_market_pulse import RealtimeMarketPulse
+from zero import realtime_market_pulse
+from zero.realtime_market_pulse import RealtimeMarketPulse, get_fx_reference
 
 DAYS = '<Cube time="2026-12-24"><Cube currency="USD" rate="1.25"/><Cube currency="JPY" rate="200"/><Cube currency="KRW" rate="1750"/></Cube>', \
        '<Cube time="2026-12-23"><Cube currency="USD" rate="1.25"/><Cube currency="JPY" rate="200"/><Cube currency="KRW" rate="1800"/></Cube>'
@@ -58,6 +59,22 @@ class RealtimeMarketPulseTests(unittest.TestCase):
         for response in broken:
             with self.subTest(body=response.getvalue()[:120]), patch('zero.realtime_market_pulse.urlopen', return_value=response):
                 self.assertEqual(RealtimeMarketPulse.fetch_fx_rates(), [])
+
+    def test_dollar_reference_is_dated_and_reused_but_a_failure_is_retried_soon(self):
+        clock = [1000.0]
+        with patch.dict(realtime_market_pulse._fx, {'at': 0.0, 'body': None}), patch('zero.realtime_market_pulse.time.monotonic', side_effect=lambda: clock[0]), \
+                patch('zero.realtime_market_pulse.urlopen', side_effect=[OSError('offline'), rates(*DAYS), OSError('offline')]) as read:
+            status, body = get_fx_reference()
+            self.assertEqual((status, body['state'], 'usd_krw' in body), (503, 'UNAVAILABLE', False))
+            clock[0] += 59
+            self.assertEqual((get_fx_reference()[0], read.call_count), (503, 1))
+            clock[0] += 1
+            status, body = get_fx_reference()
+            self.assertEqual((status, body['usd_krw'], body['base_date'], body['source_url']), (200, 1400, '2026-12-24', RealtimeMarketPulse.FX_URL))
+            clock[0] += 3599
+            self.assertEqual((get_fx_reference(), read.call_count), ((200, body), 2))
+            clock[0] += 1
+            self.assertEqual((get_fx_reference()[0], read.call_count), (503, 3), 'an old rate is not passed off as current')
 
 
 if __name__ == '__main__':

@@ -446,6 +446,10 @@ async def api(request):
             from zero.decade_reference import get_decade_reference
             status_code, body = await run_in_threadpool(get_decade_reference)
             return JSONResponse(body, status_code=status_code, headers={'Cache-Control': 'public, max-age=600'})
+        elif path == '/api/fx' and not query:
+            from zero.realtime_market_pulse import get_fx_reference
+            status_code, body = await run_in_threadpool(get_fx_reference)
+            return JSONResponse(body, status_code=status_code, headers={'Cache-Control': 'public, max-age=600' if status_code == 200 else 'no-store'})
         elif path == '/api/market/quote':
             from zero.realtime_stock_quote import get_quote_response
             full_path = path + ('?' + request.url.query if request.url.query else '')

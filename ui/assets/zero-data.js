@@ -27,7 +27,7 @@
     if (saved) onSaved?.(stored);
     U.store.set(HOLDINGS_KEY, ids);
     let quoteMap = early && known.join() === ids.join() ? await early : await U.quotes(ids, deadline);
-    let liveFx = null, fxAt = null;
+    let liveFx = null, fxAt = null, fxNote = null;
     if (ids.some((id) => !quoteMap.has(id))) {
       const live = await U.api('api/live-quotes', 15, deadline);
       quoteMap = new Map([...C.liveQuoteMap(live), ...quoteMap]);
@@ -37,6 +37,13 @@
     const dollars = scope.holdings?.some((row) => row.currency === 'USD') || C.num(scope.remaining_funds_by_currency?.USD) > 0;
     const daily = liveFx || !dollars ? null : (await premarket(deadline))?.items?.find((item) => item?.unit === 'fx');
     if (C.num(daily?.price) > 0 && Date.parse(daily.market_time) > (Date.parse(stored.fxAt) || 0)) { liveFx = C.num(daily.price); fxAt = daily.market_time; }
+    // 둘 다 없으면 유럽중앙은행 기준환율을 쓴다. 하루 한 번 나오는 값이라 시각 대신 기준일을 적는다.
+    if (!liveFx && dollars) {
+      const reference = await U.api('api/fx', 3600, deadline), day = /^\d{4}-\d{2}-\d{2}$/.test(reference?.base_date) ? reference.base_date : null;
+      if (C.num(reference?.usd_krw) > 0 && Date.parse(day) > (Date.parse(stored.fxAt) || 0)) {
+        liveFx = C.num(reference.usd_krw); fxAt = day; fxNote = '유럽중앙은행 ' + Number(day.slice(5, 7)) + '월 ' + Number(day.slice(8)) + '일 기준';
+      }
+    }
     const fx = liveFx || stored.fx;
     const live = C.reprice(scope, quoteMap, fx);
     const view = live || saved;
@@ -47,7 +54,7 @@
       live: Boolean(live),
       pricedAt: live && times.length ? new Date(Math.max(...times)).toISOString() : scope.observed_at || null,
       closeNote: live ? C.closeNote(quoteMap.values()) : null,
-      fx: live ? fx : stored.fx, fxLive: Boolean(live && liveFx), fxAt: live && liveFx ? fxAt : stored.fxAt
+      fx: live ? fx : stored.fx, fxLive: Boolean(live && liveFx), fxAt: live && liveFx ? fxAt : stored.fxAt, fxNote: live ? fxNote : null
     };
   }
 

@@ -8,11 +8,17 @@
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 import math
+import threading
+import time
 from typing import Dict, List, Optional
 from urllib.request import urlopen
 from xml.etree import ElementTree as ET
 
 from zero import analysis_feed
+
+FX_CACHE_SECONDS, FX_FAILURE_CACHE_SECONDS = 3600, 60
+_fx = {'at': 0.0, 'body': None}
+_fx_lock = threading.Lock()
 
 @dataclass
 class MarketIndexItem:
@@ -108,3 +114,15 @@ class RealtimeMarketPulse:
                 for fx in fx_rates
             ]
         }
+
+
+def get_fx_reference() -> tuple:
+    """모의 자산의 달러 환산용 원·달러 기준환율. 하루 한 번 바뀌는 값이라 한 시간, 실패는 1분 재사용한다."""
+    with _fx_lock:
+        keep = FX_CACHE_SECONDS if _fx['body'] else FX_FAILURE_CACHE_SECONDS
+        if not _fx['at'] or time.monotonic() - _fx['at'] >= keep:
+            usd = next((item for item in RealtimeMarketPulse.fetch_fx_rates() if item.pair == 'USD/KRW'), None)
+            _fx.update(at=time.monotonic(), body=usd and {
+                'schema_version': 1, 'scope': 'FX_REFERENCE', 'state': 'AVAILABLE', 'usd_krw': usd.rate, 'base_date': usd.updated_at,
+                'source': 'European Central Bank euro reference rates', 'source_url': RealtimeMarketPulse.FX_URL})
+        return (200, _fx['body']) if _fx['body'] else (503, {'schema_version': 1, 'scope': 'FX_REFERENCE', 'state': 'UNAVAILABLE'})

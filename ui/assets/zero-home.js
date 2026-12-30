@@ -51,7 +51,7 @@
       rows,
       el('a', {class: 'button ghost', href: '#stocks', text: '모의 투자 모두 보기'}),
       U.note((view.live ? '공개 시세로 다시 계산했고 ' : '저장된 값이고 ') + (priced ? priced + ' 기준이에요.' : '기준 시각은 확인하지 못했어요.')
-        + (view.fx ? ' 달러는 1달러 ' + C.cut2(view.fx).toLocaleString('ko-KR') + '원' + (view.fxAt ? '(' + U.timeText(view.fxAt) + ')' : '') + '으로 바꿨어요.' : '')),
+        + (view.fx ? ' 달러는 1달러 ' + C.cut2(view.fx).toLocaleString('ko-KR') + '원' + (view.fxAt ? '(' + (view.fxNote || U.timeText(view.fxAt)) + ')' : '') + '으로 바꿨어요.' : '')),
       view.closeNote && U.note(view.closeNote));
   }
 

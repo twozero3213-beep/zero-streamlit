@@ -147,6 +147,14 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(call(zero_proxy.api, 'GET', 'api/premarket').status_code, 503)
         self.assertEqual(call(zero_proxy.api, 'GET', 'api/governance', b'x=1').status_code, 404)
 
+    def test_exchange_rate_route_passes_the_reference_or_its_failure(self):
+        from zero import realtime_market_pulse
+        for status, cache in ((200, 'public, max-age=600'), (503, 'no-store')):
+            with mock.patch.object(realtime_market_pulse, 'get_fx_reference', return_value=(status, {'scope': 'FX_REFERENCE'}), create=True):
+                response = call(zero_proxy.api, 'GET', 'api/fx')
+            self.assertEqual((response.status_code, response.headers['cache-control']), (status, cache))
+        self.assertEqual(call(zero_proxy.api, 'GET', 'api/fx', b'x=1').status_code, 404)
+
     def test_unlisted_or_malformed_reads_are_refused(self):
         refused = [('/api/refresh', {}), ('/api/office/jobs', {}), ('/internal/objects/x', {}), ('/api/portfolio', {'x': '1'}),
                    ('/api/chart', {'identity': '../x', 'range': '1Y'}), ('/api/chart', {'identity': 'US:AAPL', 'range': '10Y'}),
